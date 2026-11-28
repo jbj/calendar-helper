@@ -1,0 +1,288 @@
+// Reminders PWA — talks to the Rool machine over WebDAV, push arrives via APNs.
+const DAV = "https://udfmoc.files.rool.cloud";
+const INBOX = "/Reminder%20App/bridge/inbox";
+const STATUS = "/Reminder%20App/bridge/outbox/status.json";
+const VAPID_PUBLIC = "BFD2ku_qt-HVMehigkXmI2g5i_KI4qI-qfWy9ayyfQg7Q3yT3rNkYv1-Dd59QNmqyp0AsKcosV_QMAhgnK3XMwQ";
+
+// ---------- credential store ----------
+// Credentials live in IndexedDB, never in localStorage: they are read only
+// when a request needs them and are never placed in the DOM, a URL or a log.
+const DB_NAME = "reminders", DB_STORE = "creds";
+const CRED = { email: "", pass: "", clientId: "", secret: "" };
+
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(DB_STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+async function idbGet(k) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const q = db.transaction(DB_STORE, "readonly").objectStore(DB_STORE).get(k);
+    q.onsuccess = () => res(q.result || "");
+    q.onerror = () => rej(q.error);
+  });
+}
+
+async function idbPut(k, v) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const t = db.transaction(DB_STORE, "readwrite").objectStore(DB_STORE).put(v, k);
+    t.onsuccess = () => res();
+    t.onerror = () => rej(t.error);
+  });
+}
+
+async function idbClear() {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const t = db.transaction(DB_STORE, "readwrite").objectStore(DB_STORE).clear();
+    t.onsuccess = () => res();
+    t.onerror = () => rej(t.error);
+  });
+}
+
+// Loads the store into memory once at boot; also absorbs values an earlier
+// version left in localStorage, then deletes them from there.
+async function loadCreds() {
+  for (const k of Object.keys(CRED)) {
+    try { CRED[k] = await idbGet(k); } catch { CRED[k] = ""; }
+  }
+  for (const k of Object.keys(CRED)) {
+    try {
+      const old = localStorage.getItem(k);
+      if (old) { CRED[k] = old; await idbPut(k, old); localStorage.removeItem(k); }
+    } catch { /* storage disabled */ }
+  }
+}
+
+function b64ToU8(b64) {
+  const pad = "=".repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+
+function authHeader() {
+  return "Basic " + btoa(unescape(encodeURIComponent(CRED.email + ":" + CRED.pass)));
+}
+
+async function dav(method, path, body, type = "application/json") {
+  const res = await fetch(DAV + path, {
+    method,
+    headers: { Authorization: authHeader(), "Content-Type": type },
+    body: body === undefined ? undefined : (typeof body === "string" ? body : JSON.stringify(body))
+  });
+  if (res.status === 401) throw new Error("Wrong Rool email or password");
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${method} ${res.status}`);
+  return res;
+}
+
+async function putCmd(cmd) {
+  const name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+  try { await dav("PUT", `${INBOX}/${name}`, cmd); }
+  catch (e) {
+    // first run: the folder may not exist yet
+    await dav("MKCOL", "/Reminder%20App").catch(() => {});
+    await dav("MKCOL", "/Reminder%20App/bridge").catch(() => {});
+    await dav("MKCOL", INBOX).catch(() => {});
+    await dav("PUT", `${INBOX}/${name}`, cmd);
+  }
+}
+
+async function loadStatus() {
+  try {
+    const r = await fetch(DAV + STATUS + "?t=" + Date.now(), { headers: { Authorization: authHeader() }, cache: "no-store" });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+function fmt(ts) {
+  return new Date(ts * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+let focusChain = new URLSearchParams(location.search).get("chain") || "";
+
+function renderFocus(status) {
+  const box = document.getElementById("focus");
+  const item = (status?.upcoming || []).find(c => c.chain === focusChain);
+  if (!focusChain || !item) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<h2>Needs you</h2><div class="ft"></div><div class="s"></div>`;
+  box.querySelector(".ft").textContent = item.title;
+  box.querySelector(".s").textContent = `${fmt(new Date(item.event_start).getTime() / 1000)} · ${item.repeats}/${item.max_repeats} sent`;
+  const acts = document.createElement("div");
+  acts.className = "acts";
+  for (const m of (status?.rules?.snooze_options || [5, 10, 30])) {
+    const b = document.createElement("button");
+    b.textContent = `Snooze ${m}m`;
+    b.className = "primary";
+    b.onclick = async () => { await putCmd({ type: "snooze", chain: focusChain, minutes: m }); focusChain = ""; refresh(); };
+    acts.appendChild(b);
+  }
+  const d = document.createElement("button");
+  d.textContent = "Dismiss";
+  d.onclick = async () => { await putCmd({ type: "dismiss", chain: focusChain }); focusChain = ""; refresh(); };
+  acts.appendChild(d);
+  box.appendChild(acts);
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.addEventListener("message", e => {
+    if (e.data?.type === "open-chain") { focusChain = e.data.chain; refresh(); }
+  });
+}
+
+function render(status) {
+  renderFocus(status);
+  const $ = id => document.getElementById(id);
+  const alertBox = $("alert");
+  $("sPush").textContent = status?.push_enabled ? "on" : "off";
+  $("sGoogle").textContent = status?.google_connected ? "connected" : "not connected";
+  if (Notification.permission === "denied") {
+    alertBox.textContent = "Notifications are blocked for this app. Delete it from the Home Screen, add it again, and allow notifications.";
+    alertBox.classList.remove("hidden");
+  } else if (status?.errors?.google) {
+    alertBox.textContent = "Calendar error: " + status.errors.google + " — try reconnecting Google.";
+    alertBox.classList.remove("hidden");
+  } else alertBox.classList.add("hidden");
+
+  const ul = $("pending");
+  ul.innerHTML = "";
+  const items = (status?.upcoming || []).filter(c => c.status !== "done");
+  $("pendingEmpty").style.display = items.length ? "none" : "block";
+  for (const c of items) {
+    const li = document.createElement("li");
+    const left = c.repeats >= c.max_repeats ? "finished" :
+      (c.next > Date.now() / 1000 ? `next in ${Math.max(1, Math.round((c.next - Date.now() / 1000) / 60))} min` : "sending…");
+    li.innerHTML = `<div class="t"></div><div class="s"></div>`;
+    li.querySelector(".t").textContent = c.title;
+    li.querySelector(".s").textContent = `${fmt(new Date(c.event_start).getTime() / 1000)} · ${c.repeats}/${c.max_repeats} sent · ${left}`;
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    for (const m of (status?.rules?.snooze_options || [5, 10, 30])) {
+      const b = document.createElement("button");
+      b.textContent = `Snooze ${m}m`;
+      b.onclick = async () => { await putCmd({ type: "snooze", chain: c.chain, minutes: m }); refresh(); };
+      acts.appendChild(b);
+    }
+    const d = document.createElement("button");
+    d.textContent = "Dismiss";
+    d.onclick = async () => { await putCmd({ type: "dismiss", chain: c.chain }); refresh(); };
+    acts.appendChild(d);
+    li.appendChild(acts);
+    ul.appendChild(li);
+  }
+  const stamp = $("stamp");
+  stamp.textContent = status ? "machine checked " + new Date(status.updated * 1000).toLocaleTimeString() : "can't reach the machine yet";
+  document.getElementById("dot").className = "dot " + (status ? (status.errors?.google ? "warn" : "on") : "off");
+}
+
+async function refresh() {
+  const s = await loadStatus();
+  render(s);
+  return s;
+}
+
+// ---------- push ----------
+async function enablePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window))
+    throw new Error("Push needs the app added to the Home Screen first (iOS 16.4+).");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notification permission was not granted.");
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+  await putCmd({ type: "subscribe", subscription: sub.toJSON(), device: navigator.userAgent });
+  return true;
+}
+
+// ---------- google oauth (PKCE, no server) ----------
+async function connectGoogle() {
+  const c = CRED;
+  if (!c.clientId) throw new Error("Paste your Google client ID first.");
+  const verifier = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(48)))).replace(/[^a-zA-Z0-9]/g, "").slice(0, 96);
+  sessionStorage.setItem("pkce", verifier);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const p = new URLSearchParams({
+    client_id: c.clientId, response_type: "code", redirect_uri: redirectUri(),
+    scope: "https://www.googleapis.com/auth/calendar.events.readonly",
+    access_type: "offline", prompt: "consent", code_challenge: challenge, code_challenge_method: "S256"
+  });
+  location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + p;
+}
+
+function redirectUri() { return location.origin + location.pathname; }
+
+async function finishGoogle(code) {
+  const c = CRED;
+  const body = new URLSearchParams({
+    client_id: c.clientId, code, code_verifier: sessionStorage.getItem("pkce") || "",
+    grant_type: "authorization_code", redirect_uri: redirectUri()
+  });
+  if (c.secret) body.set("client_secret", c.secret);
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", body });
+  const j = await r.json();
+  sessionStorage.removeItem("pkce");
+  if (!j.refresh_token) throw new Error(j.error_description || "No refresh token returned — remove the app's access at myaccount.google.com/permissions and retry.");
+  await putCmd({ type: "login", refresh_token: j.refresh_token, client_id: c.clientId, client_secret: c.secret || "" });
+  history.replaceState({}, "", location.pathname);
+  return true;
+}
+
+// ---------- boot ----------
+let toastTimer = 0;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add("hidden"), 6000);
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const $ = id => document.getElementById(id);
+  await loadCreds();
+  $("uEmail").value = CRED.email;
+  $("uPass").value = CRED.pass;
+  $("uClient").value = CRED.clientId;
+  $("uSecret").value = CRED.secret;
+
+  $("btnSave").onclick = async () => {
+    CRED.email = $("uEmail").value.trim();
+    CRED.pass = $("uPass").value;
+    CRED.clientId = $("uClient").value.trim();
+    CRED.secret = $("uSecret").value.trim();
+    try {
+      for (const k of Object.keys(CRED)) await idbPut(k, CRED[k]);
+      toast("Saved in this app on this phone.");
+    } catch (e) { toast("Could not save: " + e.message); }
+    refresh();
+  };
+  $("btnForget").onclick = async () => {
+    try { await idbClear(); } catch {}
+    for (const k of Object.keys(CRED)) CRED[k] = "";
+    $("uEmail").value = $("uPass").value = $("uClient").value = $("uSecret").value = "";
+    toast("Credentials deleted from this phone. The machine keeps working until you revoke its access.");
+    refresh();
+  };
+  $("btnPush").onclick = async () => { try { await enablePush(); toast("Push enabled."); } catch (e) { toast(e.message); } refresh(); };
+  $("btnGoogle").onclick = async () => { try { await connectGoogle(); } catch (e) { toast(e.message); } };
+  $("btnTest").onclick = async () => { await putCmd({ type: "test_push" }); toast("Test queued — it lands within a minute."); };
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("code")) {
+    try { await finishGoogle(params.get("code")); toast("Google Calendar connected."); }
+    catch (e) { toast(e.message); }
+  }
+  await refresh();
+  setInterval(refresh, 30000);
+});

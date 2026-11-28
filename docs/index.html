@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reminders</title>
+<meta name="theme-color" content="#0b0b0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Reminders">
+<!-- Pages can't send headers, so the policy ships in the document. Only this
+     origin's own files may run; the only two places secrets travel to are
+     listed in connect-src. Inline script and third-party script are refused,
+     which is the barrier between a bug and a readable drive password. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://udfmoc.files.rool.cloud https://oauth2.googleapis.com; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Reminders</h1><span id="dot" class="dot off"></span></header>
+
+<section id="toast" class="toast hidden"></section>
+<section id="alert" class="alert hidden"></section>
+<section id="focus" class="card hidden focuscard"></section>
+
+<main>
+  <section class="card">
+    <h2>Pending</h2>
+    <p id="pendingEmpty" class="muted">Nothing right now.</p>
+    <ul id="pending"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Setup</h2>
+    <div class="row"><span>Push</span><strong id="sPush">—</strong></div>
+    <button id="btnPush" class="primary">Enable notifications</button>
+    <div class="row"><span>Google Calendar</span><strong id="sGoogle">—</strong></div>
+    <button id="btnGoogle">Connect Google Calendar</button>
+    <button id="btnTest">Send test notification</button>
+  </section>
+
+  <section class="card">
+    <h2>Machine</h2>
+    <label>Rool email<input id="uEmail" type="email" autocomplete="username" autocapitalize="off"></label>
+    <label>Rool password<input id="uPass" type="password" autocomplete="current-password"></label>
+    <label>Google client ID<input id="uClient" autocapitalize="off" spellcheck="false"></label>
+    <label>Client secret <em>(optional)</em><input id="uSecret" type="password" autocapitalize="off"></label>
+    <button id="btnSave" class="primary">Save</button>
+    <button id="btnForget">Delete credentials from this phone</button>
+    <p class="muted small">Credentials are stored in this app's IndexedDB on this phone and are sent only to your own machine and to Google's token endpoint.</p>
+  </section>
+</main>
+<footer><span id="stamp" class="muted small"></span></footer>
+<script src="app.js"></script>
+</body>
+</html>

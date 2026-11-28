@@ -1,0 +1,13 @@
+# machine-only, never committed
+backend/vendor/
+backend/run.log
+*.pem
+state.json
+__pycache__/
+.DS_Store
+
+# the bridge is live data, not source
+bridge/inbox/*
+!bridge/inbox/.keep
+bridge/outbox/*
+!bridge/outbox/.keep

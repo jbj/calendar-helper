@@ -1,0 +1,25 @@
+{
+  "vapid": {
+    "public_key": "BFD2ku_qt-HVMehigkXmI2g5i_KI4qI-qfWy9ayyfQg7Q3yT3rNkYv1-Dd59QNmqyp0AsKcosV_QMAhgnK3XMwQ",
+    "private_key_path": "/home/u10000/.config/reminders/vapid_private.pem",
+    "subject": "mailto:udfmoc@rool.cloud"
+  },
+  "google": {
+    "client_id": "",
+    "client_secret": "",
+    "refresh_token": ""
+  },
+  "rules": {
+    "lead_minutes": 10,
+    "repeat_interval_minutes": 3,
+    "max_repeats": 6,
+    "snooze_options": [
+      5,
+      10,
+      30
+    ],
+    "skip_all_day": true,
+    "quiet_hours": null,
+    "title_match": null
+  }
+}
