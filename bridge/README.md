@@ -8,6 +8,10 @@ WebDAV (`https://udfmoc.files.rool.cloud`, Basic auth with the Rool account).
 Written with `PUT`, named `<epoch-ms>-<random>.json`. `remind.py` consumes and
 deletes every file it finds on each run, so any file left over was unreadable.
 
+The `login` command is the only one carrying a secret. The engine moves the
+refresh token out of the drive immediately, into
+`~/.config/reminders/state.json` (`600`), and never writes it back here.
+
 ```json
 { "type": "subscribe", "subscription": { "endpoint": "…", "keys": { "p256dh": "…", "auth": "…" } }, "device": "iPhone" }
 { "type": "login", "refresh_token": "…", "client_id": "…", "client_secret": "" }
