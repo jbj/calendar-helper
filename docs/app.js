@@ -202,6 +202,13 @@ async function enablePush() {
   return true;
 }
 
+// Narrowest scope that covers what the engine does: it reads only
+// /calendars/primary/events, and you always own your primary calendar.
+// calendar.events.owned.readonly = "See the events on Google calendars you own".
+// calendar.events.readonly would reach every calendar you can see, including
+// family calendars shared with you.
+const SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
+
 // ---------- google oauth (PKCE, no server) ----------
 async function connectGoogle() {
   const c = CRED;
@@ -212,7 +219,7 @@ async function connectGoogle() {
   const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const p = new URLSearchParams({
     client_id: c.clientId, response_type: "code", redirect_uri: redirectUri(),
-    scope: "https://www.googleapis.com/auth/calendar.events.readonly",
+    scope: SCOPE,
     access_type: "offline", prompt: "consent", code_challenge: challenge, code_challenge_method: "S256"
   });
   location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + p;

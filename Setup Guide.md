@@ -70,8 +70,27 @@ To redeploy after a change: commit and `git push`; Pages rebuilds in ~30 s.
    permanent token plus an "unverified app" warning — normal for personal use,
    and the right choice here.
 
-The app requests `calendar.events.readonly`: read events, nothing else. No write
-scope, no access to calendar settings or sharing.
+The app requests `calendar.events.owned.readonly` — "See the events on Google
+calendars you own". Read-only, and narrower than `calendar.events.readonly`,
+which would also reach calendars merely *shared* with you. The engine reads only
+`/calendars/primary/events`, and you own your primary calendar, so this covers
+everything it needs. No write scope, no settings, no sharing.
+
+### 2b. A Google Workspace domain
+
+If your account belongs to a Workspace domain (`knef.dk`), two extra points:
+
+* On the OAuth consent screen, choose **User type: Internal**, not External. Only
+  accounts inside `knef.dk` can then consent, no verification is needed, and
+  there is no 7-day refresh-token expiry. Internal is only offered when the
+  Cloud project lives under the Workspace organisation — sign in with the
+  `knef.dk` account when creating the project.
+* An app can only read *other* people's calendars through **domain-wide
+  delegation**, granted by the Workspace super admin in the Admin console. Do not
+  grant it. Without it, OAuth consent is strictly per-user: the app sees only
+  what the account that clicked *Connect* can see.
+* If the Admin console restricts unconfigured third-party apps, an Internal app
+  sidesteps that; an External one may need allowlisting.
 
 ### 3. The machine
 Already done on this machine: keys are in `~/.config/reminders/` at `600`, the
