@@ -32,3 +32,6 @@ footer{margin-top:20px;text-align:center}
 .focuscard{background:#141a2e;border-color:#2b3a63}
 .focuscard .ft{font-size:20px;font-weight:600;margin-bottom:4px}
 .hidden{display:none!important}
+
+.hint { margin: -4px 0 4px; font-size: 0.82rem; line-height: 1.4; opacity: 0.72; }
+.hint code { font-size: 0.95em; }
