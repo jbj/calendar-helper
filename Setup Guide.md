@@ -40,18 +40,22 @@ subscription. GitHub Pages supplies exactly that and nothing else.
 | `~/.config/reminders/state.json` | Google refresh token, push subscription, chains | no — outside the drive |
 | `bridge/inbox/` | commands from the phone, consumed and deleted | not the contents |
 | `bridge/outbox/status.json` | what the phone reads back | not the contents |
+| `~/.config/reminders/github-token` | fine-grained PAT, pushes commits | no — outside the drive |
 
 Nothing under `~/.config/reminders/` is reachable through Files or WebDAV, and
 nothing there is committed. `.gitignore` enforces the second half.
 
 ## One-time setup
 
-### 1. The repository and Pages
-1. Create a **public** repository (Pages on a private repo needs GitHub Pro).
-2. Push this folder to it. `docs/` is the Pages root.
-3. Settings → Pages → Source: *Deploy from a branch* → branch `main`, folder
-   `/docs`. Save.
-4. The site appears at `https://<user>.github.io/<repo>/`. Note that exact URL.
+### 1. The repository and Pages — done
+
+Live at **https://jbj.github.io/calendar-helper/**
+
+* repository `jbj/calendar-helper`, public
+* Pages: branch `main`, folder `/docs`
+* only `docs/` is published; `/backend/` and `/bridge/` return 404, verified
+
+To redeploy after a change: commit and `git push`; Pages rebuilds in ~30 s.
 
 ### 2. Google OAuth client
 1. https://console.cloud.google.com → new project, so nothing else is affected.
@@ -86,6 +90,20 @@ Cron is currently **off**. To arm it:
 
 To disarm: `crontab -r`.
 
+### 4b. Publishing changes
+The machine holds a fine-grained PAT scoped to this repository with **Contents:
+read and write** only. It is used solely to `git push`.
+
+```bash
+cd "/rool-drive/Reminder App"
+git add -A && git commit -m "..."
+git push "https://x-access-token:$(cat ~/.config/reminders/github-token)@github.com/jbj/calendar-helper.git" main
+```
+
+That command puts the token in the process list for a moment; prefer a
+credential helper if you will run it often. Never commit it, never paste it into
+a file in the repo.
+
 ### 5. The phone
 1. Machine settings → **File Access** → *Create new*. Use a dedicated credential
    for this app and nothing else, so you can revoke it alone.
@@ -107,6 +125,7 @@ To disarm: `crontab -r`.
 | Google client ID / secret | phone (IndexedDB); ID is also fine in the repo | harmless alone; grants nothing |
 | Google refresh token | machine only, `~/.config/reminders/state.json`, `600` | revoke at myaccount.google.com/permissions; read-only scope |
 | Drive user + password | phone, **IndexedDB** | revoke in machine settings → File Access |
+| GitHub PAT | machine, `~/.config/reminders/github-token`, `600` | revoke at github.com/settings/tokens; only pushes stop |
 
 The drive credential is the one to think about: WebDAV has no path scoping, so it
 can read and write all of `/rool-drive`. It is stored in IndexedDB rather than
