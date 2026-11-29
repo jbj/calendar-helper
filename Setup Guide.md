@@ -61,14 +61,29 @@ To redeploy after a change: commit and `git push`; Pages rebuilds in ~30 s.
 1. https://console.cloud.google.com → new project, so nothing else is affected.
 2. Enable **Google Calendar API**.
 3. Credentials → Create credentials → OAuth client ID → **Web application**.
-4. **Authorised JavaScript origin**: `https://<user>.github.io`
+4. **Authorised JavaScript origins**: `https://<user>.github.io`
    (scheme + host only, no path, no trailing slash).
-5. Copy the client ID. The secret is not confidential for a browser app; PKCE is
-   what protects the flow. Paste it only if Google refuses without it.
-6. Publishing status: **Testing** works, but refresh tokens then expire after
-   7 days and only listed *Test users* can connect. *In production* gives a
-   permanent token plus an "unverified app" warning — normal for personal use,
-   and the right choice here.
+5. **Authorised redirect URIs**: `https://<user>.github.io/calendar-helper/`
+   — with the trailing slash, exactly as written. This is the field that
+   produces `redirect_uri_mismatch`, and it is *not* the same field as the
+   JavaScript origin. Google compares it as a byte-for-byte string.
+
+   | value | result |
+   | --- | --- |
+   | `https://<user>.github.io/calendar-helper/` | correct |
+   | `https://<user>.github.io` | mismatch — no path |
+   | `https://<user>.github.io/calendar-helper` | mismatch — no trailing slash |
+   | `http://…` | mismatch — must be https |
+   | either one pasted into *JavaScript origins* | mismatch — wrong field |
+
+6. Copy **both** the client ID and the **client secret**. The secret is not
+   optional: a *Web application* client is a confidential client and Google
+   rejects the token exchange without it. PKCE does not replace it.
+7. OAuth consent screen → **User type: Internal** if the project sits under a
+   Workspace organisation (see 2b). Otherwise **External**, and press
+   *Publish app* on the **Audience** tab — while it stays in *Testing*, refresh
+   tokens expire after 7 days. There is no *Publish app* button on an Internal
+   app; it is already restricted and its tokens do not expire.
 
 The app requests `calendar.events.owned.readonly` — "See the events on Google
 calendars you own". Read-only, and narrower than `calendar.events.readonly`,
@@ -94,20 +109,35 @@ If your account belongs to a Workspace domain (`knef.dk`), two extra points:
 
 ### 3. The machine
 Already done on this machine: keys are in `~/.config/reminders/` at `600`, the
-directory at `700`, and `remind.py` reads them from there.
+directory at `700`, and `remind.py` reads them from there. The app occupies about
+1 MB; the whole drive is 52 MB of the standard plan's 1 GB.
 
 If it ever needs rebuilding: `python3 backend/bootstrap.py`, then copy the
 printed public key into `docs/app.js` as `VAPID_PUBLIC` and redeploy, then
 re-enable notifications on the phone.
 
-### 4. Re-enable the schedule
-Cron is currently **off**. To arm it:
+### 4. The schedule
+**Armed since 2026-11-28.** Verify with `crontab -l`; it should show:
 
-```bash
-(crontab -l 2>/dev/null; echo '* * * * * /usr/bin/python3 "/rool-drive/Reminder App/backend/remind.py" >> "/rool-drive/Reminder App/backend/run.log" 2>&1') | crontab -
+```cron
+* * * * * cd "/rool-drive/Reminder App" && /usr/bin/python3 backend/remind.py >> backend/run.log 2>&1
 ```
 
-To disarm: `crontab -r`.
+To disarm: `crontab -r`. To re-arm:
+
+```bash
+(crontab -l 2>/dev/null; echo '* * * * * cd "/rool-drive/Reminder App" && /usr/bin/python3 backend/remind.py >> backend/run.log 2>&1') | crontab -
+```
+
+The `cd` matters: without it the relative paths in `config.json` resolve wrong.
+
+**Arm cron before testing anything.** The test push is not a special path — it is
+a command in the inbox, processed by the same engine. With cron off, *Send test
+notification* queues silently and nothing ever happens. That misdiagnosis cost an
+hour once; do not repeat it.
+
+To confirm the engine is actually ticking rather than merely installed, watch
+`updated` in `bridge/outbox/status.json` move: `jq .updated` twice a minute apart.
 
 ### 4b. Publishing changes
 The machine holds a fine-grained PAT scoped to this repository with **Contents:
@@ -129,8 +159,12 @@ a file in the repo.
 2. Open the Pages URL in **Safari**. Chrome cannot install PWAs.
 3. Share → **Add to Home Screen**.
 4. Open it **from the Home Screen icon**, never from a Safari tab.
-5. In *Machine*: Rool file-access **user** and **password**, and the Google client
-   ID. Save.
+5. In *Machine*: the file-access **username** and **password**, the Google client
+   ID and the client secret. Save.
+
+   The username starts with `rooldav_` — it is *not* your Rool account email,
+   whatever an older label may have said. Copy it without a trailing space, and
+   give the password no autocapitalised first letter.
 6. **Enable notifications** → Allow.
 7. **Connect Google Calendar** → pick the account → accept.
 8. **Send test notification** — it arrives within a minute.
@@ -177,7 +211,17 @@ Behaviour worth knowing:
   lock screen shows a fresh banner every 3 minutes, not a stack of six.
 * **A missed slot catches up once**, not as a burst.
 * **Six is the end.** Untapped, an event stops nagging; the next event starts its
-  own chain.
+  own chain. A *dismiss* ends it immediately.
+* **A snooze resets the counter to 0**, so snoozing twice gives twelve pings, not
+  six. The cap is per cycle, not per event — deliberate, and how alarm clocks
+  behave.
+* **Repeats arrive every 3–4 minutes, not exactly 3.** Cron ticks once a minute,
+  so each repeat carries up to 60 s of slack. The interval is measured from the
+  actual send, so the error does not accumulate.
+* **An event created less than ~1 minute before its lead time can be missed.**
+  Google's API indexes new events with a short delay, and the lead point has
+  already passed by the time the engine sees it. Create events more than a minute
+  ahead and this never bites.
 * **Subscriptions expire** if you delete and re-add the Home Screen app. Press
   *Enable notifications* again.
 
@@ -193,5 +237,79 @@ Behaviour worth knowing:
 
 ## Costs
 
-Free. GitHub Pages on a public repo, Google Calendar API at personal volume, Rool
-credits only for the tiny cron run.
+Free in credits, with one thing worth understanding.
+
+**Cron wake-ups cost nothing.** Rool credits pay for model tokens, `web-search`
+and `read-webpage` — not for compute on your own machine. Measured: the engine
+fired roughly 670 times overnight and the spend log recorded zero entries. Run it
+every minute forever; the balance will not move.
+
+What does cost credits is talking to the AI — each exchange with the machine, and
+the model calls behind tool use. On the standard plan 480 credits refill per day,
+and a light research turn measured about 23 credits. GitHub Pages and the Calendar
+API are free at this volume. The push itself is a plain HTTPS request to Apple.
+
+## Troubleshooting, in the order these actually bit us
+
+| symptom | cause | fix |
+| --- | --- | --- |
+| `redirect_uri_mismatch` | value in *JavaScript origins* instead of *Authorised redirect URIs*, or no trailing slash | section 2, step 5 — exact string |
+| `client_secret is missing` | Web application clients are confidential clients | section 2, step 6 — the secret is required |
+| toast says connected, page says "not connected" | the app polled `status.json` before the engine ran the `login` command | wait ≤60 s; fixed in `2b7bade` to show "connecting…" |
+| test push never arrives | cron off, so the inbox is never read | section 4 |
+| save "does nothing" | it did save; there is no spinner | confirm in IndexedDB, not localStorage |
+| notification arrives but no event is ever seen | Google not connected, or `google_connected: false` in status | finish section 2 and step 7 |
+| push works in Safari tab, not from the icon | iOS only grants push to Home Screen installs | add to Home Screen, open from the icon |
+
+Diagnostics, in order of usefulness:
+
+```bash
+cd "/rool-drive/Reminder App"
+jq '{updated, push_enabled, google_connected, upcoming, errors}' bridge/outbox/status.json
+tail -20 backend/run.log          # commands received, pushes sent, calendar errors
+ls bridge/inbox                   # anything stuck here means cron is not running
+jq '.chains' ~/.config/reminders/state.json   # per-event counters and timers
+```
+
+To exercise the whole chain without waiting for a real event:
+
+```bash
+cd "/rool-drive/Reminder App" && python3 backend/remind.py
+```
+
+Run it by hand any time; it is idempotent and safe alongside cron.
+
+## Deployment notes
+
+* The machine holds a fine-grained PAT at `~/.config/reminders/github-token`
+  (`600`). Its scope was audited: **0 private repositories** are visible to it
+  through the owner listing, the search API and the org endpoints. It can read
+  and write `jbj/calendar-helper` and see other public repositories. Nothing more.
+  `Contents: read and write` on one repository is the whole of its power.
+* `git push` from this machine needs the token inline, because no credential
+  helper is configured:
+
+  ```bash
+  T=$(cat ~/.config/reminders/github-token)
+  git push "https://x-access-token:${T}@github.com/jbj/calendar-helper.git" main
+  ```
+
+* Pages rebuilds in about a minute. Verify what actually deployed rather than
+  trusting the push:
+
+  ```bash
+  curl -s https://jbj.github.io/calendar-helper/app.js | grep -n "redirectUri"
+  ```
+
+* The Home Screen app caches hard. After a deploy, force-close it from the app
+  switcher and reopen, or the old `app.js` keeps running.
+
+## If you want to stop this entirely
+
+Three independent switches, in increasing severity:
+
+1. `crontab -r` — the engine stops; nothing more is sent, nothing is lost.
+2. Revoke the file-access credential in machine settings → File Access — the
+   phone can no longer read or write the bridge.
+3. Revoke the app at <https://myaccount.google.com/permissions> — the refresh
+   token dies, so even a running engine can read nothing.

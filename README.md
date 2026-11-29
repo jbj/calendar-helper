@@ -8,6 +8,9 @@ Screen as a PWA.
 - `backend/` — the engine, run once a minute by cron on a Rool machine.
 - `bridge/` — the file protocol between them.
 
+Live at **https://jbj.github.io/calendar-helper/**. The engine is armed; see the
+setup guide for how to tell it is running and how to switch it off.
+
 ## Security
 
 This repository is public and contains **no secrets**. The VAPID private key and
