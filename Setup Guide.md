@@ -249,6 +249,33 @@ the model calls behind tool use. On the standard plan 480 credits refill per day
 and a light research turn measured about 23 credits. GitHub Pages and the Calendar
 API are free at this volume. The push itself is a plain HTTPS request to Apple.
 
+## When a reminder fires
+
+The lead time comes from the event, not the config file:
+
+1. **The event's own reminder**, if you customised it in Google Calendar
+   (*Custom → 1 minute before*). Earliest reminder wins.
+2. **The calendar's default reminders**, if the event uses them — *only if the
+   `calendar.calendarlist.readonly` scope is granted*. The shipped scope does not
+   include it, so this step is skipped and the call logs a 403 (harmless).
+3. **`rules.lead_minutes` in `backend/config.json`** as the last resort.
+
+So with the shipped scope: events with custom reminders behave exactly as you set
+them; events using the calendar default fall back to `lead_minutes` (10 by
+default). Change that number if the fallback is wrong for you.
+
+Once a chain starts, it keeps nagging every 3 minutes up to 6 times **regardless
+of the event start time** — it does not stop when the event begins. Dismiss it on
+the notification, or drop a dismiss command:
+
+```bash
+cd "/rool-drive/Reminder App"
+echo '{"type":"dismiss","chain":"<CHAIN-ID>","at":'$(date +%s)'}' \
+  > bridge/inbox/$(date -u +%Y%m%dT%H%M%SZ)-dismiss.json
+```
+
+The chain ID is in `bridge/outbox/status.json` under `upcoming[].chain`.
+
 ## Troubleshooting, in the order these actually bit us
 
 | symptom | cause | fix |

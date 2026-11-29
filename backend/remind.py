@@ -50,6 +50,32 @@ def access_token(state):
     with urllib.request.urlopen(req, timeout=20) as r:
         return json.load(r)["access_token"]
 
+def default_reminders(tok):
+    """Reminder minutes the primary calendar applies when an event says useDefault."""
+    url = "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary"
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            dr = json.load(r).get("defaultReminders") or []
+        return [int(d["minutes"]) for d in dr if d.get("minutes") is not None]
+    except Exception as e:
+        log("defaultReminders unavailable:", e)
+        return []
+
+
+def event_lead_minutes(e, default_mins, fallback):
+    """Earliest reminder configured on the event itself; else calendar default; else config."""
+    rem = e.get("reminders") or {}
+    if not rem.get("useDefault", True):
+        mins = [int(o["minutes"]) for o in (rem.get("overrides") or [])
+                if o.get("minutes") is not None]
+        if mins:
+            return min(mins)
+    if default_mins:
+        return min(default_mins)
+    return fallback
+
+
 def calendar_events(tok, rules, horizon_min=180):
     now = dt.datetime.now(dt.timezone.utc)
     q = {"timeMin": (now - dt.timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
@@ -59,6 +85,7 @@ def calendar_events(tok, rules, horizon_min=180):
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
     with urllib.request.urlopen(req, timeout=25) as r:
         items = json.load(r).get("items", [])
+    default_mins = default_reminders(tok)
     out = []
     for e in items:
         if e.get("status") == "cancelled": continue
@@ -68,7 +95,8 @@ def calendar_events(tok, rules, horizon_min=180):
         st = (e.get("start") or {}).get("dateTime")
         if not st: continue
         out.append({"id": e.get("id"), "title": e.get("summary") or "(no title)",
-                    "start": st, "location": e.get("location") or ""})
+                    "start": st, "location": e.get("location") or "",
+                    "lead": event_lead_minutes(e, default_mins, rules.get("lead_minutes", 10))})
     return out
 
 def parse_iso(s):
@@ -180,7 +208,8 @@ def main():
     for ev in events:
         cid = chain_id(ev)
         if cid in state["chains"]: continue
-        remind_at = parse_iso(ev["start"]).timestamp() - rules["lead_minutes"] * 60
+        lead = int(ev.get("lead", rules["lead_minutes"]))
+        remind_at = parse_iso(ev["start"]).timestamp() - lead * 60
         if remind_at > now + 60: continue          # not yet
         if remind_at < now - 900: continue         # already stale
         state["chains"][cid] = new_chain(ev, rules, max(remind_at, now))
