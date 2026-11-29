@@ -1,7 +1,8 @@
 # Bridge protocol
 
 The phone cannot reach the machine directly, so they exchange JSON files over
-WebDAV (`https://udfmoc.files.rool.cloud`, Basic auth with the Rool account).
+WebDAV (`https://<machine>.files.rool.cloud`, Basic auth with a dedicated
+file-access credential created in machine settings → File Access).
 
 ## Phone → machine: `inbox/*.json`
 
@@ -39,8 +40,14 @@ Overwritten every run. The app polls it every 30 s.
       "status": "active", "repeats": 2, "max_repeats": 6, "next": 1793565300 }
   ],
   "recent_events": [ { "title": "…", "start": "…" } ],
-  "rules": { "repeat_interval_minutes": 3, "max_repeats": 6, "snooze_options": [5,10,30] }
+  "rules": { "repeat_interval_minutes": 3, "max_repeats": 6, "snooze_options": [5,10,30] },
+  "vapid_public_key": "B…"
 }
 ```
+
+`vapid_public_key` is how the app gets the key it must subscribe with: it is
+published here rather than compiled into the web app, so a clone of the
+repository works against any machine and a regenerated keypair needs no
+redeploy. A VAPID public key is not a secret — every subscriber receives it.
 
 No secrets are ever written to the outbox.

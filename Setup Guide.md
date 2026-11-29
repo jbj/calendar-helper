@@ -14,18 +14,28 @@ iPhone (Home Screen app)  ──WebDAV PUT──▶  /rool-drive/Reminder App/br
                                           fires, repeats, respects snooze
 ```
 
-* **This Rool machine is the backend.** It runs the engine every minute, holds
-  the VAPID keys, polls Calendar and sends the pushes. It wakes from sleep for
-  the cron job, so it keeps working while you are not using it.
+* **A Rool machine is the backend.** It runs the engine every minute, holds the
+  VAPID keys, polls Calendar and sends the pushes. It wakes from sleep for the
+  cron job, so it keeps working while you are not using it.
 * **The page is static files** in `docs/`, published by GitHub Pages from this
   repository. It has no server of its own.
 
 ## What Rool cannot do
 
-The machine has no public HTTPS address: `udfmoc.rool.cloud` does not resolve,
-and `udfmoc.files.rool.cloud` is a WebDAV endpoint behind a login. iOS needs a
-public HTTPS page before it will install a Home Screen app and hand out a push
+A Rool machine has no public HTTPS address: its WebDAV endpoint
+(`https://<machine>.files.rool.cloud`) sits behind a login. iOS needs a public
+HTTPS page before it will install a Home Screen app and hand out a push
 subscription. GitHub Pages supplies exactly that and nothing else.
+
+## What you need
+
+* a Rool machine on any plan (the free standard plan is enough),
+* a GitHub account, for the public page,
+* a Google account with a calendar,
+* an iPhone on iOS 16.4 or later, using Safari.
+
+One install serves one phone and one Google account. Two people each run their own
+copy: separate repository, separate machine folder, separate VAPID keypair.
 
 ## Layout
 
@@ -34,7 +44,8 @@ subscription. GitHub Pages supplies exactly that and nothing else.
 | `docs/` | the PWA — GitHub Pages serves this folder | yes |
 | `backend/remind.py` | the engine, cron every minute | yes |
 | `backend/bootstrap.py` | regenerate keys and config from scratch | yes |
-| `backend/config.json` | rules, VAPID **public** key, mail subject | yes |
+| `backend/config.example.json` | template for the file below | yes |
+| `backend/config.json` | this install's rules and VAPID **public** key | no — written by `bootstrap.py` |
 | `backend/vendor/` | pinned Python deps for this machine only | no |
 | `~/.config/reminders/vapid_private.pem` | push signing key | no — outside the drive |
 | `~/.config/reminders/state.json` | Google refresh token, push subscription, chains | no — outside the drive |
@@ -45,15 +56,24 @@ subscription. GitHub Pages supplies exactly that and nothing else.
 Nothing under `~/.config/reminders/` is reachable through Files or WebDAV, and
 nothing there is committed. `.gitignore` enforces the second half.
 
+The install lives in a folder named **`Reminder App`** in `/rool-drive`. If you
+want another name, change `FOLDER` in `docs/app.js` to match — that constant is
+the only place the name appears.
+
 ## One-time setup
 
-### 1. The repository and Pages — done
+### 1. The repository and Pages
 
-Live at **https://jbj.github.io/calendar-helper/**
+1. Fork this repository, or copy it into a new one of your own. It must be
+   **public**: Pages on a private repository needs a paid GitHub plan.
+2. Settings → Pages: source **Deploy from a branch**, branch `main`, folder
+   `/docs`. Save.
+3. Wait about a minute. The app is then at
+   `https://<user>.github.io/<repository>/` — for the default names,
+   `https://<user>.github.io/calendar-helper/`.
 
-* repository `jbj/calendar-helper`, public
-* Pages: branch `main`, folder `/docs`
-* only `docs/` is published; `/backend/` and `/bridge/` return 404, verified
+Only `docs/` is published. `/backend/` and `/bridge/` are not served; check that
+with `curl` if you like.
 
 To redeploy after a change: commit and `git push`; Pages rebuilds in ~30 s.
 
@@ -93,13 +113,13 @@ everything it needs. No write scope, no settings, no sharing.
 
 ### 2b. A Google Workspace domain
 
-If your account belongs to a Workspace domain (`knef.dk`), two extra points:
+If your account belongs to a Google Workspace domain, two extra points:
 
 * On the OAuth consent screen, choose **User type: Internal**, not External. Only
-  accounts inside `knef.dk` can then consent, no verification is needed, and
+  accounts inside your domain can then consent, no verification is needed, and
   there is no 7-day refresh-token expiry. Internal is only offered when the
   Cloud project lives under the Workspace organisation — sign in with the
-  `knef.dk` account when creating the project.
+  domain account when creating the project.
 * An app can only read *other* people's calendars through **domain-wide
   delegation**, granted by the Workspace super admin in the Admin console. Do not
   grant it. Without it, OAuth consent is strictly per-user: the app sees only
@@ -108,28 +128,47 @@ If your account belongs to a Workspace domain (`knef.dk`), two extra points:
   sidesteps that; an External one may need allowlisting.
 
 ### 3. The machine
-Already done on this machine: keys are in `~/.config/reminders/` at `600`, the
-directory at `700`, and `remind.py` reads them from there. The app occupies about
-1 MB; the whole drive is 52 MB of the standard plan's 1 GB.
 
-If it ever needs rebuilding: `python3 backend/bootstrap.py`, then copy the
-printed public key into `docs/app.js` as `VAPID_PUBLIC` and redeploy, then
-re-enable notifications on the phone.
+In the Rool app, open **Files** (or the drive) and create a folder named
+**`Reminder App`**, then copy this repository's contents into it — at minimum
+`backend/` and `docs/`. That path is what the engine and the phone both expect.
 
-### 4. The schedule
-**Armed since 2026-11-28.** Verify with `crontab -l`; it should show:
+In a terminal on the machine (or by asking it to do this):
 
-```cron
-* * * * * cd "/rool-drive/Reminder App" && /usr/bin/python3 backend/remind.py >> backend/run.log 2>&1
+```bash
+cd "/rool-drive/Reminder App"
+python3 -m pip install --target backend/vendor -r backend/requirements.txt
+VAPID_SUBJECT="mailto:you@example.com" python3 backend/bootstrap.py
 ```
 
-To disarm: `crontab -r`. To re-arm:
+`bootstrap.py` generates the VAPID keypair, writes `backend/config.json` from
+`backend/config.example.json`, creates the bridge folders, and prints the public
+key. Set `VAPID_SUBJECT` to a `mailto:` or `https:` address you actually read:
+push services use it to contact the operator of an app that misbehaves.
+
+Nothing needs to be copied into the web app. The engine publishes the public key
+in `bridge/outbox/status.json` on every run and the app reads it from there, so a
+clone of this repo works against any machine and a rotated keypair needs no
+redeploy.
+
+Size: the app is about 1 MB of drive, almost all of it `backend/vendor/`.
+
+### 4. The schedule
+Arm it yourself — nothing does this for you. Add one line:
 
 ```bash
 (crontab -l 2>/dev/null; echo '* * * * * cd "/rool-drive/Reminder App" && /usr/bin/python3 backend/remind.py >> backend/run.log 2>&1') | crontab -
 ```
 
-The `cd` matters: without it the relative paths in `config.json` resolve wrong.
+Verify with `crontab -l`; it should show:
+
+```cron
+* * * * * cd "/rool-drive/Reminder App" && /usr/bin/python3 backend/remind.py >> backend/run.log 2>&1
+```
+
+To disarm: `crontab -r`. To re-arm, run the line above again.
+
+The `cd` matters: without it the engine cannot find the folder at all.
 
 **Arm cron before testing anything.** The test push is not a special path — it is
 a command in the inbox, processed by the same engine. With cron off, *Send test
@@ -140,18 +179,22 @@ To confirm the engine is actually ticking rather than merely installed, watch
 `updated` in `bridge/outbox/status.json` move: `jq .updated` twice a minute apart.
 
 ### 4b. Publishing changes
-The machine holds a fine-grained PAT scoped to this repository with **Contents:
-read and write** only. It is used solely to `git push`.
+
+The web app is just files, so if you edit `docs/` you have to get them back to
+GitHub. Easiest is to keep the repository cloned on the machine and push from
+there with a **fine-grained PAT** limited to that one repository and to
+*Contents: read and write*.
 
 ```bash
 cd "/rool-drive/Reminder App"
 git add -A && git commit -m "..."
-git push "https://x-access-token:$(cat ~/.config/reminders/github-token)@github.com/jbj/calendar-helper.git" main
+git push "https://x-access-token:$(cat ~/.config/reminders/github-token)@github.com/<user>/<repository>.git" main
 ```
 
 That command puts the token in the process list for a moment; prefer a
 credential helper if you will run it often. Never commit it, never paste it into
-a file in the repo.
+a file in the repo. Keep it in `~/.config/reminders/github-token`, `600`, which
+is outside the drive and so unreachable over WebDAV.
 
 ### 5. The phone
 1. Machine settings → **File Access** → *Create new*. Use a dedicated credential
@@ -159,12 +202,15 @@ a file in the repo.
 2. Open the Pages URL in **Safari**. Chrome cannot install PWAs.
 3. Share → **Add to Home Screen**.
 4. Open it **from the Home Screen icon**, never from a Safari tab.
-5. In *Machine*: the file-access **username** and **password**, the Google client
-   ID and the client secret. Save.
+5. In *Machine*: the **machine address** — `https://<machine>.files.rool.cloud`,
+   the WebDAV root shown on the File Access page — then the file-access
+   **username** and **password**, the Google client ID and the client secret.
+   Save.
 
-   The username starts with `rooldav_` — it is *not* your Rool account email,
-   whatever an older label may have said. Copy it without a trailing space, and
-   give the password no autocapitalised first letter.
+   The address must be the `files.` host, with no path on the end. The username
+   starts with `rooldav_` — it is *not* your Rool account email, whatever an older
+   label may have said. Copy it without a trailing space, and give the password no
+   autocapitalised first letter.
 6. **Enable notifications** → Allow.
 7. **Connect Google Calendar** → pick the account → accept.
 8. **Send test notification** — it arrives within a minute.
@@ -173,8 +219,8 @@ a file in the repo.
 
 | credential | location | if it escapes |
 | --- | --- | --- |
-| VAPID private key | machine, `~/.config/reminders/`, `600` | regenerate pair, update public key, re-subscribe |
-| VAPID public key | `docs/app.js`, phone | harmless by design |
+| VAPID private key | machine, `~/.config/reminders/`, `600` | run `bootstrap.py` again, then re-subscribe |
+| VAPID public key | `bridge/outbox/status.json`, read by the phone | harmless by design — browsers are given it |
 | Google client ID / secret | phone (IndexedDB); ID is also fine in the repo | harmless alone; grants nothing |
 | Google refresh token | machine only, `~/.config/reminders/state.json`, `600` | revoke at myaccount.google.com/permissions; read-only scope |
 | Drive user + password | phone, **IndexedDB** | revoke in machine settings → File Access |
@@ -353,24 +399,23 @@ Run it by hand any time; it is idempotent and safe alongside cron.
 
 ## Deployment notes
 
-* The machine holds a fine-grained PAT at `~/.config/reminders/github-token`
-  (`600`). Its scope was audited: **0 private repositories** are visible to it
-  through the owner listing, the search API and the org endpoints. It can read
-  and write `jbj/calendar-helper` and see other public repositories. Nothing more.
-  `Contents: read and write` on one repository is the whole of its power.
+* If you give the machine a PAT, make it fine-grained: one repository,
+  *Contents: read and write*, nothing else. Then check the claim rather than
+  assuming it — the owner listing, the search API and the org endpoints should
+  show no private repositories it can reach.
 * `git push` from this machine needs the token inline, because no credential
   helper is configured:
 
   ```bash
   T=$(cat ~/.config/reminders/github-token)
-  git push "https://x-access-token:${T}@github.com/jbj/calendar-helper.git" main
+  git push "https://x-access-token:${T}@github.com/<user>/<repository>.git" main
   ```
 
 * Pages rebuilds in about a minute. Verify what actually deployed rather than
   trusting the push:
 
   ```bash
-  curl -s https://jbj.github.io/calendar-helper/app.js | grep -n "redirectUri"
+  curl -s https://<user>.github.io/<repository>/app.js | grep -n "redirectUri"
   ```
 
 * The Home Screen app caches hard. After a deploy, force-close it from the app

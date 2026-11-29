@@ -1,14 +1,20 @@
-// Reminders PWA — talks to the Rool machine over WebDAV, push arrives via APNs.
-const DAV = "https://udfmoc.files.rool.cloud";
-const INBOX = "/Reminder%20App/bridge/inbox";
-const STATUS = "/Reminder%20App/bridge/outbox/status.json";
-const VAPID_PUBLIC = "BFD2ku_qt-HVMehigkXmI2g5i_KI4qI-qfWy9ayyfQg7Q3yT3rNkYv1-Dd59QNmqyp0AsKcosV_QMAhgnK3XMwQ";
+// Reminders PWA — talks to a Rool machine over WebDAV, push arrives via APNs.
+// Nothing machine-specific is baked into this file, so one clone of the repo
+// serves every install: the machine's address is entered in the app and stored
+// on the phone, and the VAPID public key is read from the machine's status.json
+// (the private half of that keypair never leaves the machine).
+// The one name that must match the machine: the folder in /rool-drive that holds
+// the install. Rename it and change this line, or leave both alone.
+const FOLDER = "Reminder App";
+const BRIDGE = "/" + encodeURIComponent(FOLDER) + "/bridge";
+const INBOX = BRIDGE + "/inbox";
+const STATUS = BRIDGE + "/outbox/status.json";
 
 // ---------- credential store ----------
 // Credentials live in IndexedDB, never in localStorage: they are read only
 // when a request needs them and are never placed in the DOM, a URL or a log.
 const DB_NAME = "reminders", DB_STORE = "creds";
-const CRED = { email: "", pass: "", clientId: "", secret: "" };
+const CRED = { dav: "", email: "", pass: "", clientId: "", secret: "" };
 
 function idb() {
   return new Promise((res, rej) => {
@@ -66,17 +72,23 @@ function b64ToU8(b64) {
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
+function machineUrl() {
+  const d = (CRED.dav || "").trim().replace(/\/+$/, "");
+  if (!d) throw new Error("Enter your machine's file-server address first.");
+  return d;
+}
+
 function authHeader() {
   return "Basic " + btoa(unescape(encodeURIComponent(CRED.email + ":" + CRED.pass)));
 }
 
 async function dav(method, path, body, type = "application/json") {
-  const res = await fetch(DAV + path, {
+  const res = await fetch(machineUrl() + path, {
     method,
     headers: { Authorization: authHeader(), "Content-Type": type },
     body: body === undefined ? undefined : (typeof body === "string" ? body : JSON.stringify(body))
   });
-  if (res.status === 401) throw new Error("Wrong Rool email or password");
+  if (res.status === 401) throw new Error("Wrong file-access username or password");
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${method} ${res.status}`);
   return res;
@@ -95,8 +107,10 @@ async function putCmd(cmd) {
 }
 
 async function loadStatus() {
+  let base;
+  try { base = machineUrl(); } catch { return null; }
   try {
-    const r = await fetch(DAV + STATUS + "?t=" + Date.now(), { headers: { Authorization: authHeader() }, cache: "no-store" });
+    const r = await fetch(base + STATUS + "?t=" + Date.now(), { headers: { Authorization: authHeader() }, cache: "no-store" });
     if (!r.ok) return null;
     return await r.json();
   } catch { return null; }
@@ -165,7 +179,12 @@ function render(status) {
   } else {
     $("sGoogle").textContent = "not connected";
   }
-  if (Notification.permission === "denied") {
+  if (!CRED.dav && (CRED.email || CRED.pass)) {
+    // Upgrading from a build that had the machine address compiled in: the
+    // credentials survived but the address did not, so say so plainly.
+    alertBox.textContent = "Enter your machine's file-server address under Machine, then Save.";
+    alertBox.classList.remove("hidden");
+  } else if (Notification.permission === "denied") {
     alertBox.textContent = "Notifications are blocked for this app. Delete it from the Home Screen, add it again, and allow notifications.";
     alertBox.classList.remove("hidden");
   } else if (status?.errors?.google) {
@@ -218,7 +237,17 @@ async function enablePush() {
   if (perm !== "granted") throw new Error("Notification permission was not granted.");
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
-  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(VAPID_PUBLIC) });
+  if (!sub) {
+    // The engine publishes the matching public key on every run. Reading it here
+    // instead of hard-coding it means a clone of this repo works against any
+    // machine, and a rotated keypair needs no redeploy of the web app.
+    const s = await loadStatus();
+    const key = s && s.vapid_public_key;
+    if (!key) throw new Error("The machine hasn't published its push key yet. Check the machine address and credentials, then try again in a minute.");
+    const existing = await reg.pushManager.getSubscription();
+    if (existing) await existing.unsubscribe();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(key) });
+  }
   await putCmd({ type: "subscribe", subscription: sub.toJSON(), device: navigator.userAgent });
   return true;
 }
@@ -289,12 +318,14 @@ function toast(msg) {
 document.addEventListener("DOMContentLoaded", async () => {
   const $ = id => document.getElementById(id);
   await loadCreds();
+  $("uDav").value = CRED.dav;
   $("uEmail").value = CRED.email;
   $("uPass").value = CRED.pass;
   $("uClient").value = CRED.clientId;
   $("uSecret").value = CRED.secret;
 
   $("btnSave").onclick = async () => {
+    CRED.dav = $("uDav").value.trim();
     CRED.email = $("uEmail").value.trim();
     CRED.pass = $("uPass").value;
     CRED.clientId = $("uClient").value.trim();
@@ -308,7 +339,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("btnForget").onclick = async () => {
     try { await idbClear(); } catch {}
     for (const k of Object.keys(CRED)) CRED[k] = "";
-    $("uEmail").value = $("uPass").value = $("uClient").value = $("uSecret").value = "";
+    $("uDav").value = $("uEmail").value = $("uPass").value = $("uClient").value = $("uSecret").value = "";
     toast("Credentials deleted from this phone. The machine keeps working until you revoke its access.");
     refresh();
   };

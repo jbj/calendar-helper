@@ -7,7 +7,9 @@ every N minutes until the user snoozes/dismisses or max_repeats is hit.
 """
 import json, os, sys, time, datetime as dt, traceback, urllib.parse, urllib.request, urllib.error
 
-BASE = "/rool-drive/Reminder App"
+# The drive folder may be named anything and each install may sit elsewhere, so
+# resolve the root from this file's own location: <root>/backend/remind.py.
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # bundled dependencies (pip --target) so the job survives reboots
 sys.path.insert(0, BASE + "/backend/vendor")
 BACKEND = BASE + "/backend"
@@ -283,6 +285,10 @@ def main():
         "recent_events": [
             {"title": e["title"], "start": e["start"]} for e in events[:5]],
         "rules": rules,
+        # Published so the web app can subscribe without having the key compiled
+        # in. A VAPID public key is not a secret: it is handed to every browser
+        # that subscribes. The private half stays on the machine.
+        "vapid_public_key": (cfg.get("vapid") or {}).get("public_key", ""),
     }
     os.makedirs(OUTBOX, exist_ok=True)
     save(os.path.join(OUTBOX, "status.json"), status)

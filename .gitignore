@@ -1,4 +1,6 @@
 # machine-only, never committed
+# config.json is written by bootstrap.py and holds this install's VAPID key
+backend/config.json
 backend/vendor/
 backend/run.log
 *.pem

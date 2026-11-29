@@ -11,8 +11,10 @@
 <!-- Pages can't send headers, so the policy ships in the document. Only this
      origin's own files may run; the only two places secrets travel to are
      listed in connect-src. Inline script and third-party script are refused,
-     which is the barrier between a bug and a readable drive password. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://udfmoc.files.rool.cloud https://oauth2.googleapis.com; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+     which is the barrier between a bug and a readable drive password.
+     connect-src allows any machine's file-server subdomain, so one build serves
+     every install; the exact host still comes from the address you enter. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.files.rool.cloud https://oauth2.googleapis.com; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
@@ -50,9 +52,10 @@
 
   <section class="card">
     <h2>Machine</h2>
+    <label>Machine address<input id="uDav" type="url" autocapitalize="off" spellcheck="false" placeholder="https://yourmachine.files.rool.cloud"></label>
     <label>File-access username<input id="uEmail" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="rooldav_..."></label>
     <label>File-access password<input id="uPass" type="password" autocomplete="current-password"></label>
-    <p class="hint">From the Rool app: this machine &rarr; File Access &rarr; Create new. The username starts with <code>rooldav_</code>. It is not your Rool account email.</p>
+    <p class="hint">From the Rool app: this machine &rarr; File Access. The address is the WebDAV root shown there and always ends in <code>.files.rool.cloud</code>. Create a credential for this app alone so you can revoke it without affecting anything else; its username starts with <code>rooldav_</code> and is not your Rool account email.</p>
     <label>Google client ID<input id="uClient" autocapitalize="off" spellcheck="false"></label>
     <label>Client secret <input id="uSecret" type="password" autocapitalize="off" autocomplete="off"><small>Required when the client type is &ldquo;Web application&rdquo;. Google will not exchange the code without it. It stays on this phone.</small></label>
     <button id="btnSave" class="primary">Save</button>
