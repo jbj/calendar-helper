@@ -294,6 +294,33 @@ echo '{"type":"dismiss","chain":"<CHAIN-ID>","at":'$(date +%s)'}' \
 
 The chain ID is in `bridge/outbox/status.json` under `upcoming[].chain`.
 
+## Why reminders aren't marked "urgent" on iPhone
+
+Push requests now carry `Urgency: high` and `TTL: 300`, which affects how fast
+Apple's service delivers them and stops a stale reminder being delivered an hour
+late. It does **not** make them Time Sensitive or Critical.
+
+That is not something this app can turn on. On iOS, breaking through Focus and
+Do Not Disturb requires the `time-sensitive` interruption level, or Critical
+Alerts, which need a native app, an entitlement from Apple, and (for Critical
+Alerts) a specific approval that is only given to things like medical and safety
+apps. Web Push has no API for either level — WebKit does not expose it — so a Home
+Screen web app's notifications are always ordinary ones.
+
+What you can do on the device:
+
+- **Settings → Notifications → the web app** — keep *Allow Notifications* on, and
+  make sure *Deliver Quietly* is not the mode; that one puts them straight into
+  Notification Centre with no sound.
+- **Check the current Focus.** A Focus that does not allow this app will silence
+  it. iOS keys Focus settings on the manifest `id` plus the Home Screen name, so
+  renaming the icon can detach it from settings you made earlier.
+- **Don't leave one unanswered for long.** Each chain uses up its 6 pings in 15
+  minutes and then stops, so a reminder silenced by Focus is simply lost.
+
+If you need guaranteed interruption, the honest answer is a native app (or a
+native app wrapper), which is a much bigger project than this one.
+
 ## Troubleshooting, in the order these actually bit us
 
 | symptom | cause | fix |

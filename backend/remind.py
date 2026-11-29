@@ -112,6 +112,7 @@ def send_push(cfg, sub, payload):
     try:
         webpush(subscription_info=sub, data=json.dumps(payload),
                 vapid_private_key=VAPID_KEY, vapid_claims={"sub": v["subject"]},
+                headers={"Urgency": "high", "TTL": "300"},
                 timeout=20)
         return "ok"
     except WebPushException as e:
