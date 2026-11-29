@@ -225,7 +225,14 @@ async function connectGoogle() {
   location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + p;
 }
 
-function redirectUri() { return location.origin + location.pathname; }
+function redirectUri() {
+  // Google matches redirect URIs as exact strings. Normalise the one variation
+  // we can control: drop a trailing "index.html" so the URI is the directory,
+  // with a trailing slash, whatever way the page was opened or installed.
+  let path = location.pathname.replace(/index\.html$/, "");
+  if (!path.endsWith("/")) path += "/";
+  return location.origin + path;
+}
 
 async function finishGoogle(code) {
   const c = CRED;
