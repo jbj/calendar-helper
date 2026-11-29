@@ -46,7 +46,7 @@
     <label>File-access password<input id="uPass" type="password" autocomplete="current-password"></label>
     <p class="hint">From the Rool app: this machine &rarr; File Access &rarr; Create new. The username starts with <code>rooldav_</code>. It is not your Rool account email.</p>
     <label>Google client ID<input id="uClient" autocapitalize="off" spellcheck="false"></label>
-    <label>Client secret <em>(optional)</em><input id="uSecret" type="password" autocapitalize="off"></label>
+    <label>Client secret <input id="uSecret" type="password" autocapitalize="off" autocomplete="off"><small>Required when the client type is &ldquo;Web application&rdquo;. Google will not exchange the code without it. It stays on this phone.</small></label>
     <button id="btnSave" class="primary">Save</button>
     <button id="btnForget">Delete credentials from this phone</button>
     <p class="muted small">Credentials are stored in this app's IndexedDB on this phone and are sent only to your own machine and to Google's token endpoint.</p>

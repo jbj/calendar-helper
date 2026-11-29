@@ -213,6 +213,11 @@ const SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
 async function connectGoogle() {
   const c = CRED;
   if (!c.clientId) throw new Error("Paste your Google client ID first.");
+  // A "Web application" OAuth client in Google Cloud is a confidential client:
+  // Google rejects the token exchange without the secret. PKCE does not replace
+  // it. Only installed-app client types are public clients, and Google will not
+  // let those use an https redirect URI, so there is no secret-free path here.
+  if (!c.secret) throw new Error("Paste the client secret too. Google requires it for \u201CWeb application\u201D clients \u2014 it is not optional for this setup.");
   const verifier = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(48)))).replace(/[^a-zA-Z0-9]/g, "").slice(0, 96);
   sessionStorage.setItem("pkce", verifier);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
