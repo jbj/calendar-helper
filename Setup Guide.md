@@ -251,22 +251,40 @@ API are free at this volume. The push itself is a plain HTTPS request to Apple.
 
 ## When a reminder fires
 
-The lead time comes from the event, not the config file:
+The lead time comes from the event, not a single global setting:
 
 1. **The event's own reminder**, if you customised it in Google Calendar
    (*Custom → 1 minute before*). Earliest reminder wins.
 2. **The calendar's default reminders**, if the event uses them — *only if the
    `calendar.calendarlist.readonly` scope is granted*. The shipped scope does not
-   include it, so this step is skipped and the call logs a 403 (harmless).
-3. **`rules.lead_minutes` in `backend/config.json`** as the last resort.
+   include it, so this step is skipped (the 403 is expected and no longer logged).
+3. **The fallback lead time**, set in the app under **Reminders → Default lead
+   time**, stored as `rules.lead_minutes` in `backend/config.json`.
 
-So with the shipped scope: events with custom reminders behave exactly as you set
-them; events using the calendar default fall back to `lead_minutes` (10 by
-default). Change that number if the fallback is wrong for you.
+So: events with a custom reminder in Google Calendar use exactly that. Everything
+else uses the fallback, which you control from the phone:
 
-Once a chain starts, it keeps nagging every 3 minutes up to 6 times **regardless
-of the event start time** — it does not stop when the event begins. Dismiss it on
-the notification, or drop a dismiss command:
+```bash
+cd "/rool-drive/Reminder App"
+echo '{"type":"set_lead","minutes":5}' \
+  > bridge/inbox/$(date -u +%Y%m%dT%H%M%SZ)-lead.json
+```
+
+The engine applies it on its next run (≤60 s) and writes it back into
+`config.json`. Values are clamped to 0–1440.
+
+### Once a chain has started it keeps going
+
+Deliberately, a chain is **not** tied to the event time: it keeps nagging every
+3 minutes up to 6 times even after the event has started, or after it was due to
+finish. Some events are really just reminders; some start late; a notification
+that stops caring at the start time is useless precisely when you are late.
+
+Only two things end a chain: reaching `max_repeats`, or a **dismiss**. Left alone,
+a chain for an event that started long ago will keep firing its remaining pings —
+so dismiss it on the notification when you no longer need it.
+
+To dismiss by hand:
 
 ```bash
 cd "/rool-drive/Reminder App"

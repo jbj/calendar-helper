@@ -41,6 +41,14 @@
   </section>
 
   <section class="card">
+    <h2>Reminders</h2>
+    <div class="row"><span>Default lead time</span><strong id="sLead">&mdash;</strong></div>
+    <label>Minutes before the event<input id="uLead" type="number" min="0" max="1440" step="1" inputmode="numeric" placeholder="10"></label>
+    <button id="btnLead" class="primary">Save lead time</button>
+    <p class="hint">Used for events that rely on your calendar's default reminder. Events where you set a reminder in Google Calendar always use that one instead. The machine applies this within a minute.</p>
+  </section>
+
+  <section class="card">
     <h2>Machine</h2>
     <label>File-access username<input id="uEmail" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="rooldav_..."></label>
     <label>File-access password<input id="uPass" type="password" autocomplete="current-password"></label>

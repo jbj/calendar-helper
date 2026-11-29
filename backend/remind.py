@@ -5,7 +5,7 @@ Reads commands the phone drops into  bridge/inbox/  (via WebDAV),
 polls Google Calendar, and sends Web Push notifications that repeat
 every N minutes until the user snoozes/dismisses or max_repeats is hit.
 """
-import json, os, sys, time, datetime as dt, traceback, urllib.parse, urllib.request
+import json, os, sys, time, datetime as dt, traceback, urllib.parse, urllib.request, urllib.error
 
 BASE = "/rool-drive/Reminder App"
 # bundled dependencies (pip --target) so the job survives reboots
@@ -59,7 +59,10 @@ def default_reminders(tok):
             dr = json.load(r).get("defaultReminders") or []
         return [int(d["minutes"]) for d in dr if d.get("minutes") is not None]
     except Exception as e:
-        log("defaultReminders unavailable:", e)
+        # 403 is expected: the requested scope has no calendarlist access, so the
+        # fallback in event_lead_minutes() applies. Do not log it once a minute.
+        if not (isinstance(e, urllib.error.HTTPError) and e.code == 403):
+            log("defaultReminders unavailable:", e)
         return []
 
 
@@ -188,6 +191,16 @@ def main():
             c = state["chains"].get(cmd.get("chain"))
             if c:
                 c["status"] = "done"
+        elif t == "set_lead":
+            try:
+                mins = int(cmd.get("minutes"))
+            except (TypeError, ValueError):
+                log("set_lead ignored: bad minutes")
+            else:
+                mins = max(0, min(1440, mins))
+                rules["lead_minutes"] = mins
+                save(CONFIG, cfg)
+                log("lead_minutes set to", mins)
         elif t == "test_push":
             if state.get("subscription"):
                 send_push(cfg, state["subscription"], {
