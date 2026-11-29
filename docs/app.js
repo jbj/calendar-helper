@@ -138,12 +138,27 @@ if ("serviceWorker" in navigator) {
   });
 }
 
+// The login command is processed by the engine on its next run (up to a minute),
+// so google_connected only becomes true after that. Track the wait explicitly
+// rather than flashing "not connected" at the user right after they consented.
+let googlePendingUntil = 0;
+
 function render(status) {
   renderFocus(status);
   const $ = id => document.getElementById(id);
   const alertBox = $("alert");
   $("sPush").textContent = status?.push_enabled ? "on" : "off";
-  $("sGoogle").textContent = status?.google_connected ? "connected" : "not connected";
+  if (status?.google_connected) {
+    googlePendingUntil = 0;
+    $("sGoogle").textContent = "connected";
+  } else if (Date.now() < googlePendingUntil) {
+    $("sGoogle").textContent = "connecting\u2026";
+  } else if (googlePendingUntil) {
+    googlePendingUntil = 0;
+    $("sGoogle").textContent = "not connected (the machine hasn\u2019t picked it up yet)";
+  } else {
+    $("sGoogle").textContent = "not connected";
+  }
   if (Notification.permission === "denied") {
     alertBox.textContent = "Notifications are blocked for this app. Delete it from the Home Screen, add it again, and allow notifications.";
     alertBox.classList.remove("hidden");
@@ -297,9 +312,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
+  // Fast poll (5s, up to 2 min) while a Google connection is pending.
+  setInterval(() => {
+    if (googlePendingUntil && Date.now() < googlePendingUntil) refresh();
+  }, 5000);
+
   const params = new URLSearchParams(location.search);
   if (params.get("code")) {
-    try { await finishGoogle(params.get("code")); toast("Google Calendar connected."); }
+    try {
+      await finishGoogle(params.get("code"));
+      googlePendingUntil = Date.now() + 120000;
+      toast("Google Calendar connected \u2014 the machine picks it up within a minute.");
+    }
     catch (e) { toast(e.message); }
   }
   await refresh();
