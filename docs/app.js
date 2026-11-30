@@ -120,6 +120,13 @@ function fmt(ts) {
   return new Date(ts * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+// 5 -> "5 min", 90 -> "1.5 h", 180 -> "3 h"
+function snoozeLabel(m) {
+  if (m < 60) return `${m} min`;
+  const h = m / 60;
+  return `${Number.isInteger(h) ? h : h.toFixed(1)} h`;
+}
+
 let focusChain = new URLSearchParams(location.search).get("chain") || "";
 
 function renderFocus(status) {
@@ -134,13 +141,13 @@ function renderFocus(status) {
   acts.className = "acts";
   for (const m of (status?.rules?.snooze_options || [5, 10, 30])) {
     const b = document.createElement("button");
-    b.textContent = `Snooze ${m}m`;
-    b.className = "primary";
+    b.textContent = snoozeLabel(m);
     b.onclick = async () => { await putCmd({ type: "snooze", chain: focusChain, minutes: m }); focusChain = ""; refresh(); };
     acts.appendChild(b);
   }
   const d = document.createElement("button");
   d.textContent = "Dismiss";
+  d.className = "primary wide";
   d.onclick = async () => { await putCmd({ type: "dismiss", chain: focusChain }); focusChain = ""; refresh(); };
   acts.appendChild(d);
   box.appendChild(acts);
@@ -207,12 +214,13 @@ function render(status) {
     acts.className = "acts";
     for (const m of (status?.rules?.snooze_options || [5, 10, 30])) {
       const b = document.createElement("button");
-      b.textContent = `Snooze ${m}m`;
+      b.textContent = snoozeLabel(m);
       b.onclick = async () => { await putCmd({ type: "snooze", chain: c.chain, minutes: m }); refresh(); };
       acts.appendChild(b);
     }
     const d = document.createElement("button");
     d.textContent = "Dismiss";
+    d.className = "primary wide";
     d.onclick = async () => { await putCmd({ type: "dismiss", chain: c.chain }); refresh(); };
     acts.appendChild(d);
     li.appendChild(acts);

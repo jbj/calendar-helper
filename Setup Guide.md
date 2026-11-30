@@ -241,7 +241,7 @@ machine settings is the real kill switch.
 | first ping | 10 min before the event | `config.json` → `rules.lead_minutes` |
 | repeat | every 3 min | `rules.repeat_interval_minutes` |
 | maximum pings | 6 (≈18 min of nagging) | `rules.max_repeats` |
-| snooze choices | 5 / 10 / 30 min | `rules.snooze_options` |
+| snooze choices | 5 / 10 / 20 / 40 min, 1 / 2 / 3 h | `rules.snooze_options` |
 | all-day events | skipped | `rules.skip_all_day` |
 | quiet hours | off, `[startHour, endHour]` to enable | `rules.quiet_hours` |
 | only titles containing | off, a string to enable | `rules.title_match` |

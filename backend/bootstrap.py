@@ -40,7 +40,7 @@ cfg = {
               "subject": SUBJECT},
     "google": {"client_id": "", "client_secret": "", "refresh_token": ""},
     "rules": {"lead_minutes": 10, "repeat_interval_minutes": 3, "max_repeats": 6,
-              "snooze_options": [5, 10, 30], "skip_all_day": True,
+              "snooze_options": [5, 10, 20, 40, 60, 120, 180], "skip_all_day": True,
               "quiet_hours": None, "title_match": None},
 }
 with open(os.path.join(BASE, "backend/config.json"), "w") as f:

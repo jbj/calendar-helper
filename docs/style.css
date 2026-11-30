@@ -16,8 +16,9 @@ li{border-top:1px solid var(--line);padding:12px 0}
 li:first-child{border-top:0}
 .t{font-weight:600}
 .s{color:var(--muted);font-size:13px;margin-top:2px}
-.acts{display:flex;gap:8px;margin-top:10px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .acts button{margin:0;padding:9px;font-size:14px}
+.acts button.wide{grid-column:1 / -1}
 .muted{color:var(--muted)}
 .small{font-size:12px}
 .dot{width:10px;height:10px;border-radius:50%}
