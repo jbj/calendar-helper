@@ -69,13 +69,18 @@ def default_reminders(tok):
 
 
 def event_lead_minutes(e, default_mins, fallback):
-    """Earliest reminder configured on the event itself; else calendar default; else config."""
+    """Minutes before the event to fire, or None if the event has no reminder.
+
+    An event with explicit overrides uses the earliest one. An event that uses
+    the calendar default gets the calendar default (or the configured fallback
+    when the calendar's defaults cannot be read). An event with reminders
+    switched off -- including "no notifications" -- gets None and is skipped.
+    """
     rem = e.get("reminders") or {}
     if not rem.get("useDefault", True):
         mins = [int(o["minutes"]) for o in (rem.get("overrides") or [])
                 if o.get("minutes") is not None]
-        if mins:
-            return min(mins)
+        return min(mins) if mins else None
     if default_mins:
         return min(default_mins)
     return fallback
@@ -99,9 +104,10 @@ def calendar_events(tok, rules, horizon_min=180):
             continue
         st = (e.get("start") or {}).get("dateTime")
         if not st: continue
+        lead = event_lead_minutes(e, default_mins, rules.get("lead_minutes", 10))
+        if lead is None: continue                  # no reminder set on this event
         out.append({"id": e.get("id"), "title": e.get("summary") or "(no title)",
-                    "start": st, "location": e.get("location") or "",
-                    "lead": event_lead_minutes(e, default_mins, rules.get("lead_minutes", 10))})
+                    "start": st, "location": e.get("location") or "", "lead": lead})
     return out
 
 def parse_iso(s):
