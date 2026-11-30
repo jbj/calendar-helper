@@ -5,6 +5,9 @@ backend/vendor/
 backend/run.log
 *.pem
 state.json
+
+# install-specific working notes, not part of the public project
+Working Notes.md
 __pycache__/
 .DS_Store
 
