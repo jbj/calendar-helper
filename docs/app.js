@@ -147,7 +147,7 @@ function renderFocus(status) {
   }
   const d = document.createElement("button");
   d.textContent = "Dismiss";
-  d.className = "primary wide";
+  d.className = "primary";
   d.onclick = async () => { await putCmd({ type: "dismiss", chain: focusChain }); focusChain = ""; refresh(); };
   acts.appendChild(d);
   box.appendChild(acts);
@@ -266,7 +266,7 @@ function render(status) {
     }
     const d = document.createElement("button");
     d.textContent = "Dismiss";
-    d.className = "primary wide";
+    d.className = "primary";
     d.onclick = async () => { await putCmd({ type: "dismiss", chain: c.chain }); refresh(); };
     acts.appendChild(d);
     li.appendChild(acts);
