@@ -164,8 +164,54 @@ if ("serviceWorker" in navigator) {
 // rather than flashing "not connected" at the user right after they consented.
 let googlePendingUntil = 0;
 
+// ---------- button colours ----------
+// A button is blue only when tapping it is the next thing to do. When the
+// action is already done, its button goes back to the plain dark style.
+// Snooze and Dismiss are left alone: Dismiss stays the standout in a reminder.
+let lastStatus = null;
+
+function leadValue() {
+  const raw = document.getElementById("uLead").value.trim();
+  const mins = Number(raw);
+  if (raw === "" || !Number.isInteger(mins) || mins < 0 || mins > 1440) return null;
+  return mins;
+}
+
+// Blue while the field holds a valid value the machine doesn't have yet.
+function leadEdited() {
+  const v = leadValue();
+  return v !== null && v !== lastStatus?.rules?.lead_minutes;
+}
+
+// Blue while setup is incomplete, and after that only for unsaved edits.
+function credsUnsaved() {
+  const $ = id => document.getElementById(id);
+  const changed =
+    $("uDav").value.trim() !== CRED.dav ||
+    $("uEmail").value.trim() !== CRED.email ||
+    $("uPass").value !== CRED.pass ||
+    $("uClient").value.trim() !== CRED.clientId ||
+    $("uSecret").value.trim() !== CRED.secret;
+  const incomplete = !CRED.dav || !CRED.email || !CRED.pass;
+  return changed || incomplete;
+}
+
+function syncButtons(status) {
+  const $ = id => document.getElementById(id);
+  // Push: blue when push is off. With no status yet we don't know, so leave it
+  // blue — the useful action is still to get push working.
+  $("btnPush").classList.toggle("primary", !status?.push_enabled);
+  // Google: blue until connected, but not while the machine is still picking
+  // up a connection just made (clicking again would only duplicate it).
+  const connecting = googlePendingUntil && Date.now() < googlePendingUntil;
+  $("btnGoogle").classList.toggle("primary", !status?.google_connected && !connecting);
+  $("btnLead").classList.toggle("primary", leadEdited());
+  $("btnSave").classList.toggle("primary", credsUnsaved());
+}
+
 function render(status) {
   renderFocus(status);
+  lastStatus = status;
   const $ = id => document.getElementById(id);
   const alertBox = $("alert");
   $("sPush").textContent = status?.push_enabled ? "on" : "off";
@@ -229,6 +275,7 @@ function render(status) {
   const stamp = $("stamp");
   stamp.textContent = status ? "machine checked " + new Date(status.updated * 1000).toLocaleTimeString() : "can't reach the machine yet";
   document.getElementById("dot").className = "dot " + (status ? (status.errors?.google ? "warn" : "on") : "off");
+  syncButtons(status);
 }
 
 async function refresh() {
@@ -332,6 +379,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("uClient").value = CRED.clientId;
   $("uSecret").value = CRED.secret;
 
+  // Button colours follow what is typed, not just what the machine reports.
+  for (const id of ["uLead", "uDav", "uEmail", "uPass", "uClient", "uSecret"]) {
+    $(id).addEventListener("input", () => syncButtons(lastStatus));
+  }
+
   $("btnSave").onclick = async () => {
     CRED.dav = $("uDav").value.trim();
     CRED.email = $("uEmail").value.trim();
@@ -342,6 +394,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       for (const k of Object.keys(CRED)) await idbPut(k, CRED[k]);
       toast("Saved in this app on this phone.");
     } catch (e) { toast("Could not save: " + e.message); }
+    syncButtons(lastStatus);
     refresh();
   };
   $("btnForget").onclick = async () => {
@@ -349,6 +402,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     for (const k of Object.keys(CRED)) CRED[k] = "";
     $("uDav").value = $("uEmail").value = $("uPass").value = $("uClient").value = $("uSecret").value = "";
     toast("Credentials deleted from this phone. The machine keeps working until you revoke its access.");
+    syncButtons(lastStatus);
     refresh();
   };
   $("btnPush").onclick = async () => { try { await enablePush(); toast("Push enabled."); } catch (e) { toast(e.message); } refresh(); };
