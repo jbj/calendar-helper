@@ -132,23 +132,27 @@ let focusChain = new URLSearchParams(location.search).get("chain") || "";
 function renderFocus(status) {
   const box = document.getElementById("focus");
   const item = (status?.upcoming || []).find(c => c.chain === focusChain);
-  if (!focusChain || !item) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  const s = focusChain ? sentFor(focusChain) : null;
+  if (!focusChain || !item || s?.kind === "dismiss") { box.classList.add("hidden"); box.innerHTML = ""; return; }
   box.classList.remove("hidden");
   box.innerHTML = `<h2>Needs you</h2><div class="ft"></div><div class="s"></div>`;
   box.querySelector(".ft").textContent = item.title;
-  box.querySelector(".s").textContent = `${fmt(new Date(item.event_start).getTime() / 1000)} · ${item.repeats}/${item.max_repeats} sent`;
+  box.querySelector(".s").textContent = s?.kind === "snooze"
+    ? `Snoozed — back at ${clock(s.until)}`
+    : `${fmt(new Date(item.event_start).getTime() / 1000)} · ${item.repeats}/${item.max_repeats} sent`;
+  if (s?.kind === "snooze") return;
   const acts = document.createElement("div");
   acts.className = "acts";
   for (const m of (status?.rules?.snooze_options || [5, 10, 30])) {
     const b = document.createElement("button");
     b.textContent = snoozeLabel(m);
-    b.onclick = async () => { await putCmd({ type: "snooze", chain: focusChain, minutes: m }); focusChain = ""; refresh(); };
+    b.onclick = () => { b.disabled = true; doSnooze(focusChain, m).then(refresh); };
     acts.appendChild(b);
   }
   const d = document.createElement("button");
   d.textContent = "Dismiss";
   d.className = "primary";
-  d.onclick = async () => { await putCmd({ type: "dismiss", chain: focusChain }); focusChain = ""; refresh(); };
+  d.onclick = () => { d.disabled = true; doDismiss(focusChain).then(refresh); };
   acts.appendChild(d);
   box.appendChild(acts);
 }
@@ -169,6 +173,56 @@ let googlePendingUntil = 0;
 // action is already done, its button goes back to the plain dark style.
 // Snooze and Dismiss are left alone: Dismiss stays the standout in a reminder.
 let lastStatus = null;
+
+// ---------- feedback for taps the machine hasn't processed yet ----------
+// The engine runs once a minute, so a tap that only writes a command file looks
+// like a dead button for up to that long. Remember what this phone just sent and
+// show it straight away; drop the note once status.json agrees or it goes stale.
+const sent = new Map(); // chain -> { kind: "snooze", until: ms } | { kind: "dismiss" }
+
+function sentFor(chain) {
+  const s = sent.get(chain);
+  if (!s) return null;
+  if (s.kind === "snooze" && Date.now() > s.until + 120000) { sent.delete(chain); return null; }
+  return s;
+}
+
+function clock(ms) {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+// The machine has caught up: forget notes its status now confirms.
+function reconcile(status) {
+  const items = status?.upcoming || [];
+  const now = Date.now();
+  for (const [chain, s] of [...sent]) {
+    const it = items.find(c => c.chain === chain);
+    if (!it) { sent.delete(chain); continue; }
+    if (s.kind === "dismiss" && it.status === "done") sent.delete(chain);
+    if (s.kind === "snooze" && it.next * 1000 > now + 20000) sent.delete(chain);
+  }
+}
+
+async function doSnooze(chain, m) {
+  if (sentFor(chain)) return;
+  const until = Date.now() + m * 60000;
+  sent.set(chain, { kind: "snooze", until });
+  if (lastStatus) render(lastStatus);
+  toast(`Snoozed ${snoozeLabel(m)} — back at ${clock(until)}.`);
+  try { await putCmd({ type: "snooze", chain, minutes: m }); }
+  catch (e) { sent.delete(chain); if (lastStatus) render(lastStatus); toast("Could not reach the machine: " + e.message); return; }
+  refresh();
+}
+
+async function doDismiss(chain) {
+  if (sentFor(chain)) return;
+  sent.set(chain, { kind: "dismiss" });
+  if (lastStatus) render(lastStatus);
+  toast("Dismissed.");
+  try { await putCmd({ type: "dismiss", chain }); }
+  catch (e) { sent.delete(chain); if (lastStatus) render(lastStatus); toast("Could not reach the machine: " + e.message); return; }
+  refresh();
+}
 
 function leadValue() {
   const raw = document.getElementById("uLead").value.trim();
@@ -210,6 +264,7 @@ function syncButtons(status) {
 }
 
 function render(status) {
+  reconcile(status);
   renderFocus(status);
   lastStatus = status;
   const $ = id => document.getElementById(id);
@@ -247,7 +302,7 @@ function render(status) {
 
   const ul = $("pending");
   ul.innerHTML = "";
-  const items = (status?.upcoming || []).filter(c => c.status !== "done");
+  const items = (status?.upcoming || []).filter(c => c.status !== "done" && sentFor(c.chain)?.kind !== "dismiss");
   $("pendingEmpty").style.display = items.length ? "none" : "block";
   for (const c of items) {
     const li = document.createElement("li");
@@ -255,19 +310,23 @@ function render(status) {
       (c.next > Date.now() / 1000 ? `next in ${Math.max(1, Math.round((c.next - Date.now() / 1000) / 60))} min` : "sending…");
     li.innerHTML = `<div class="t"></div><div class="s"></div>`;
     li.querySelector(".t").textContent = c.title;
-    li.querySelector(".s").textContent = `${fmt(new Date(c.event_start).getTime() / 1000)} · ${c.repeats}/${c.max_repeats} sent · ${left}`;
+    const s = sentFor(c.chain);
+    li.querySelector(".s").textContent = s?.kind === "snooze"
+      ? `${fmt(new Date(c.event_start).getTime() / 1000)} · snoozed — back at ${clock(s.until)}`
+      : `${fmt(new Date(c.event_start).getTime() / 1000)} · ${c.repeats}/${c.max_repeats} sent · ${left}`;
+    if (s?.kind === "snooze") { ul.appendChild(li); continue; }
     const acts = document.createElement("div");
     acts.className = "acts";
     for (const m of (status?.rules?.snooze_options || [5, 10, 30])) {
       const b = document.createElement("button");
       b.textContent = snoozeLabel(m);
-      b.onclick = async () => { await putCmd({ type: "snooze", chain: c.chain, minutes: m }); refresh(); };
+      b.onclick = () => { b.disabled = true; doSnooze(c.chain, m).then(refresh); };
       acts.appendChild(b);
     }
     const d = document.createElement("button");
     d.textContent = "Dismiss";
     d.className = "primary";
-    d.onclick = async () => { await putCmd({ type: "dismiss", chain: c.chain }); refresh(); };
+    d.onclick = () => { d.disabled = true; doDismiss(c.chain).then(refresh); };
     acts.appendChild(d);
     li.appendChild(acts);
     ul.appendChild(li);
