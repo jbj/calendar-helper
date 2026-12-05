@@ -78,25 +78,33 @@ def calendar_list(tok):
     return cals
 
 
-def event_lead_minutes(e, default_mins, fallback):
+def primary_default_minutes(tok):
+    """The primary calendar's default reminders, for when calendarList fails."""
+    url = "https://www.googleapis.com/calendar/v3/calendars/primary"
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            dr = json.load(r).get("defaultReminders") or []
+    except Exception as err:
+        log("primary calendar defaults unavailable:", err)
+        return []
+    return [int(d["minutes"]) for d in dr if d.get("minutes") is not None]
+
+
+def event_lead_minutes(e, default_mins):
     """Minutes before the event to fire, or None if the event has no reminder.
 
     An event with explicit overrides uses the earliest one. An event that uses
-    the calendar default gets the calendar default. `fallback` (the lead time
-    set in the app) applies only when the calendar has no defaults but a
-    fallback is allowed: Jonas's own calendars. A shared calendar with no
-    default reminder passes fallback=None, so those events get no reminder.
-    An event with reminders switched off -- including "no notifications" --
-    gets None and is skipped.
+    the calendar default gets the calendar default. A calendar with no default
+    reminder sends nothing. An event with reminders switched off -- including
+    "no notifications" -- gets None and is skipped.
     """
     rem = e.get("reminders") or {}
     if not rem.get("useDefault", True):
         mins = [int(o["minutes"]) for o in (rem.get("overrides") or [])
                 if o.get("minutes") is not None]
         return min(mins) if mins else None
-    if default_mins:
-        return min(default_mins)
-    return fallback
+    return min(default_mins) if default_mins else None
 
 
 def calendar_events(tok, rules, horizon_min=180):
@@ -108,13 +116,14 @@ def calendar_events(tok, rules, horizon_min=180):
         cals = calendar_list(tok)
     except urllib.error.HTTPError as err:
         # A token granted before shared-calendar support carries event access
-        # but not calendar-list access. Fall back to the previous behaviour
-        # (primary only, configured lead time) rather than fail every minute.
+        # but not calendar-list access. Fall back to primary only, reading its
+        # default reminder directly, rather than fail every minute.
         if err.code not in (401, 403):
             raise
         log("calendar list unavailable (reconnect Google to include shared calendars)")
         cals = [{"id": "primary", "summary": "Primary", "primary": True,
-                 "owner": True, "hidden": False, "default_minutes": []}]
+                 "owner": True, "hidden": False,
+                 "default_minutes": primary_default_minutes(tok)}]
 
     out, seen = [], set()
     for cal in cals:
@@ -131,9 +140,6 @@ def calendar_events(tok, rules, horizon_min=180):
             # not stop the others.
             log("calendar", cal["summary"], "unavailable:", err.code)
             continue
-        # Owned calendars keep the configured lead time when Google reports no
-        # defaults; shared calendars without defaults send no reminders.
-        fallback = rules.get("lead_minutes", 10) if cal["owner"] else None
         for e in items:
             if e.get("status") == "cancelled": continue
             if rules.get("skip_all_day", True) and "date" in (e.get("start") or {}): continue
@@ -141,7 +147,7 @@ def calendar_events(tok, rules, horizon_min=180):
                 continue
             st = (e.get("start") or {}).get("dateTime")
             if not st: continue
-            lead = event_lead_minutes(e, cal["default_minutes"], fallback)
+            lead = event_lead_minutes(e, cal["default_minutes"])
             if lead is None: continue              # no reminder set on this event
             if e.get("id") in seen: continue       # same event on two calendars
             seen.add(e.get("id"))
@@ -242,16 +248,6 @@ def main():
             c = state["chains"].get(cmd.get("chain"))
             if c:
                 c["status"] = "done"
-        elif t == "set_lead":
-            try:
-                mins = int(cmd.get("minutes"))
-            except (TypeError, ValueError):
-                log("set_lead ignored: bad minutes")
-            else:
-                mins = max(0, min(1440, mins))
-                rules["lead_minutes"] = mins
-                save(CONFIG, cfg)
-                log("lead_minutes set to", mins)
         elif t == "test_push":
             if state.get("subscription"):
                 send_push(cfg, state["subscription"], {
@@ -272,7 +268,7 @@ def main():
     for ev in events:
         cid = chain_id(ev)
         if cid in state["chains"]: continue
-        lead = int(ev.get("lead", rules["lead_minutes"]))
+        lead = int(ev["lead"])
         remind_at = parse_iso(ev["start"]).timestamp() - lead * 60
         if remind_at > now + 60: continue          # not yet
         if remind_at < now - 900: continue         # already stale

@@ -224,19 +224,6 @@ async function doDismiss(chain) {
   refresh();
 }
 
-function leadValue() {
-  const raw = document.getElementById("uLead").value.trim();
-  const mins = Number(raw);
-  if (raw === "" || !Number.isInteger(mins) || mins < 0 || mins > 1440) return null;
-  return mins;
-}
-
-// Blue while the field holds a valid value the machine doesn't have yet.
-function leadEdited() {
-  const v = leadValue();
-  return v !== null && v !== lastStatus?.rules?.lead_minutes;
-}
-
 // Blue while setup is incomplete, and after that only for unsaved edits.
 function credsUnsaved() {
   const $ = id => document.getElementById(id);
@@ -259,7 +246,6 @@ function syncButtons(status) {
   // up a connection just made (clicking again would only duplicate it).
   const connecting = googlePendingUntil && Date.now() < googlePendingUntil;
   $("btnGoogle").classList.toggle("primary", !status?.google_connected && !connecting);
-  $("btnLead").classList.toggle("primary", leadEdited());
   $("btnSave").classList.toggle("primary", credsUnsaved());
 }
 
@@ -270,12 +256,6 @@ function render(status) {
   const $ = id => document.getElementById(id);
   const alertBox = $("alert");
   $("sPush").textContent = status?.push_enabled ? "on" : "off";
-  const lead = status?.rules?.lead_minutes;
-  $("sLead").textContent = Number.isFinite(lead) ? `${lead} min` : "\u2014";
-  const leadInput = $("uLead");
-  if (document.activeElement !== leadInput) {
-    leadInput.value = Number.isFinite(lead) ? String(lead) : "";
-  }
   if (status?.google_connected) {
     googlePendingUntil = 0;
     $("sGoogle").textContent = "connected";
@@ -444,7 +424,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("uSecret").value = CRED.secret;
 
   // Button colours follow what is typed, not just what the machine reports.
-  for (const id of ["uLead", "uDav", "uEmail", "uPass", "uClient", "uSecret"]) {
+  for (const id of ["uDav", "uEmail", "uPass", "uClient", "uSecret"]) {
     $(id).addEventListener("input", () => syncButtons(lastStatus));
   }
 
@@ -472,18 +452,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("btnPush").onclick = async () => { try { await enablePush(); toast("Push enabled."); } catch (e) { toast(e.message); } refresh(); };
   $("btnGoogle").onclick = async () => { try { await connectGoogle(); } catch (e) { toast(e.message); } };
   $("btnTest").onclick = async () => { await putCmd({ type: "test_push" }); toast("Test queued — it lands within a minute."); };
-  $("btnLead").onclick = async () => {
-    const raw = $("uLead").value.trim();
-    const mins = Number(raw);
-    if (raw === "" || !Number.isInteger(mins) || mins < 0 || mins > 1440) {
-      toast("Enter whole minutes between 0 and 1440.");
-      return;
-    }
-    try {
-      await putCmd({ type: "set_lead", minutes: mins });
-      toast(`Lead time set to ${mins} min — the machine applies it within a minute.`);
-    } catch (e) { toast("Could not send: " + e.message); }
-  };
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 

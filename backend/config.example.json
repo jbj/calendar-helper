@@ -9,7 +9,6 @@
     "refresh_token": ""
   },
   "rules": {
-    "lead_minutes": 10,
     "repeat_interval_minutes": 3,
     "max_repeats": 6,
     "snooze_options": [

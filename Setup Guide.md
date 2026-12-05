@@ -247,7 +247,7 @@ machine settings is the real kill switch.
 
 | setting | value | where |
 | --- | --- | --- |
-| first ping | 10 min before the event | `config.json` → `rules.lead_minutes` |
+| first ping | at the event's reminder time | set on the event or its calendar in Google Calendar |
 | repeat | every 3 min | `rules.repeat_interval_minutes` |
 | maximum pings | 6 (≈18 min of nagging) | `rules.max_repeats` |
 | snooze choices | 5 / 10 / 20 / 40 min, 1 / 2 / 3 h | `rules.snooze_options` |
@@ -306,30 +306,17 @@ API are free at this volume. The push itself is a plain HTTPS request to Apple.
 
 ## When a reminder fires
 
-The lead time comes from the event, not a single global setting:
+The lead time comes from the event, not a setting in this app:
 
 1. **The event's own reminder**, if you customised it in Google Calendar
    (*Custom → 1 minute before*). Earliest reminder wins.
 2. **The calendar's default reminders**, if the event uses them. Each calendar
    carries its own defaults, including calendars shared with you.
-3. **The fallback lead time**, set in the app under **Reminders → Default lead
-   time**, stored as `rules.lead_minutes` in `backend/config.json` — but only for
-   calendars you *own* and that have no default reminder.
 
 So: events with a custom reminder in Google Calendar use exactly that. An event
-using its calendar's default gets that default. On a shared calendar with no
-default reminders, events send nothing — that is deliberate, not a missed
-reminder. Only your own calendars with no defaults fall back to the lead time,
-which you control from the phone:
-
-```bash
-cd "/rool-drive/Reminder App"
-echo '{"type":"set_lead","minutes":5}' \
-  > bridge/inbox/$(date -u +%Y%m%dT%H%M%SZ)-lead.json
-```
-
-The engine applies it on its next run (≤60 s) and writes it back into
-`config.json`. Values are clamped to 0–1440.
+using its calendar's default gets that default. A calendar with no default
+reminder sends nothing — that is deliberate, not a missed reminder. To change
+when reminders arrive, change the reminder in Google Calendar.
 
 ### Once a chain has started it keeps going
 
