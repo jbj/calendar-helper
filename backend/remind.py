@@ -52,29 +52,42 @@ def access_token(state):
     with urllib.request.urlopen(req, timeout=20) as r:
         return json.load(r)["access_token"]
 
-def default_reminders(tok):
-    """Reminder minutes the primary calendar applies when an event says useDefault."""
-    url = "https://www.googleapis.com/calendar/v3/users/me/calendarList/primary"
+def calendar_list(tok):
+    """Every calendar this account can see, with its default reminders.
+
+    Each entry: id, summary, primary, owner (accessRole == owner), hidden,
+    default_minutes (possibly empty: the calendar has no default reminder).
+    """
+    url = "https://www.googleapis.com/calendar/v3/users/me/calendarList?" + \
+        urllib.parse.urlencode({"maxResults": "250"})
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            dr = json.load(r).get("defaultReminders") or []
-        return [int(d["minutes"]) for d in dr if d.get("minutes") is not None]
-    except Exception as e:
-        # 403 is expected: the requested scope has no calendarlist access, so the
-        # fallback in event_lead_minutes() applies. Do not log it once a minute.
-        if not (isinstance(e, urllib.error.HTTPError) and e.code == 403):
-            log("defaultReminders unavailable:", e)
-        return []
+    with urllib.request.urlopen(req, timeout=20) as r:
+        items = json.load(r).get("items", [])
+    cals = []
+    for c in items:
+        dr = c.get("defaultReminders") or []
+        cals.append({
+            "id": c.get("id"),
+            "summary": c.get("summary") or c.get("id"),
+            "primary": bool(c.get("primary")),
+            "owner": c.get("accessRole") == "owner",
+            "hidden": bool(c.get("hidden")),
+            "default_minutes": [int(d["minutes"]) for d in dr
+                                if d.get("minutes") is not None],
+        })
+    return cals
 
 
 def event_lead_minutes(e, default_mins, fallback):
     """Minutes before the event to fire, or None if the event has no reminder.
 
     An event with explicit overrides uses the earliest one. An event that uses
-    the calendar default gets the calendar default (or the configured fallback
-    when the calendar's defaults cannot be read). An event with reminders
-    switched off -- including "no notifications" -- gets None and is skipped.
+    the calendar default gets the calendar default. `fallback` (the lead time
+    set in the app) applies only when the calendar has no defaults but a
+    fallback is allowed: Jonas's own calendars. A shared calendar with no
+    default reminder passes fallback=None, so those events get no reminder.
+    An event with reminders switched off -- including "no notifications" --
+    gets None and is skipped.
     """
     rem = e.get("reminders") or {}
     if not rem.get("useDefault", True):
@@ -91,24 +104,53 @@ def calendar_events(tok, rules, horizon_min=180):
     q = {"timeMin": (now - dt.timedelta(minutes=5)).isoformat().replace("+00:00", "Z"),
          "timeMax": (now + dt.timedelta(minutes=horizon_min)).isoformat().replace("+00:00", "Z"),
          "singleEvents": "true", "orderBy": "startTime", "maxResults": "50"}
-    url = "https://www.googleapis.com/calendar/v3/calendars/primary/events?" + urllib.parse.urlencode(q)
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
-    with urllib.request.urlopen(req, timeout=25) as r:
-        items = json.load(r).get("items", [])
-    default_mins = default_reminders(tok)
-    out = []
-    for e in items:
-        if e.get("status") == "cancelled": continue
-        if rules.get("skip_all_day", True) and "date" in (e.get("start") or {}): continue
-        if rules.get("title_match") and rules["title_match"].lower() not in (e.get("summary") or "").lower():
+    try:
+        cals = calendar_list(tok)
+    except urllib.error.HTTPError as err:
+        # A token granted before shared-calendar support carries event access
+        # but not calendar-list access. Fall back to the previous behaviour
+        # (primary only, configured lead time) rather than fail every minute.
+        if err.code not in (401, 403):
+            raise
+        log("calendar list unavailable (reconnect Google to include shared calendars)")
+        cals = [{"id": "primary", "summary": "Primary", "primary": True,
+                 "owner": True, "hidden": False, "default_minutes": []}]
+
+    out, seen = [], set()
+    for cal in cals:
+        if cal["hidden"]: continue                  # deselected in Google Calendar
+        url = ("https://www.googleapis.com/calendar/v3/calendars/"
+               + urllib.parse.quote(cal["id"], safe="") + "/events?"
+               + urllib.parse.urlencode(q))
+        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+        try:
+            with urllib.request.urlopen(req, timeout=25) as r:
+                items = json.load(r).get("items", [])
+        except urllib.error.HTTPError as err:
+            # One unreadable calendar (revoked share, deleted calendar) must
+            # not stop the others.
+            log("calendar", cal["summary"], "unavailable:", err.code)
             continue
-        st = (e.get("start") or {}).get("dateTime")
-        if not st: continue
-        lead = event_lead_minutes(e, default_mins, rules.get("lead_minutes", 10))
-        if lead is None: continue                  # no reminder set on this event
-        out.append({"id": e.get("id"), "title": e.get("summary") or "(no title)",
-                    "start": st, "location": e.get("location") or "", "lead": lead})
+        # Owned calendars keep the configured lead time when Google reports no
+        # defaults; shared calendars without defaults send no reminders.
+        fallback = rules.get("lead_minutes", 10) if cal["owner"] else None
+        for e in items:
+            if e.get("status") == "cancelled": continue
+            if rules.get("skip_all_day", True) and "date" in (e.get("start") or {}): continue
+            if rules.get("title_match") and rules["title_match"].lower() not in (e.get("summary") or "").lower():
+                continue
+            st = (e.get("start") or {}).get("dateTime")
+            if not st: continue
+            lead = event_lead_minutes(e, cal["default_minutes"], fallback)
+            if lead is None: continue              # no reminder set on this event
+            if e.get("id") in seen: continue       # same event on two calendars
+            seen.add(e.get("id"))
+            out.append({"id": e.get("id"), "title": e.get("summary") or "(no title)",
+                        "start": st, "location": e.get("location") or "",
+                        "lead": lead, "calendar": cal["summary"]})
+    out.sort(key=lambda x: x["start"])
     return out
+
 
 def parse_iso(s):
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
@@ -289,7 +331,8 @@ def main():
             for cid, c in state["chains"].items()],
             key=lambda x: x["event_start"])[:10],
         "recent_events": [
-            {"title": e["title"], "start": e["start"]} for e in events[:5]],
+            {"title": e["title"], "start": e["start"],
+             "calendar": e.get("calendar", "")} for e in events[:5]],
         "rules": rules,
         # Published so the web app can subscribe without having the key compiled
         # in. A VAPID public key is not a secret: it is handed to every browser

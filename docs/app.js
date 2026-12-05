@@ -366,12 +366,17 @@ async function enablePush() {
   return true;
 }
 
-// Narrowest scope that covers what the engine does: it reads only
-// /calendars/primary/events, and you always own your primary calendar.
-// calendar.events.owned.readonly = "See the events on Google calendars you own".
-// calendar.events.readonly would reach every calendar you can see, including
-// family calendars shared with you.
-const SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
+// The engine now reads every calendar the account can see, so it needs both
+// the events on calendars shared with Jonas and each calendar's own default
+// reminder settings:
+//   calendar.events.readonly      = see events on all visible calendars
+//   calendar.calendarlist.readonly = see the calendar list and its settings
+// Read-only. No write scope, no sharing changes. Both are "sensitive" scopes,
+// so an External app may show the unverified-app warning.
+const SCOPE = [
+  "https://www.googleapis.com/auth/calendar.events.readonly",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+].join(" ");
 
 // ---------- google oauth (PKCE, no server) ----------
 async function connectGoogle() {

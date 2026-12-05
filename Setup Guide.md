@@ -105,11 +105,20 @@ To redeploy after a change: commit and `git push`; Pages rebuilds in ~30 s.
    tokens expire after 7 days. There is no *Publish app* button on an Internal
    app; it is already restricted and its tokens do not expire.
 
-The app requests `calendar.events.owned.readonly` — "See the events on Google
-calendars you own". Read-only, and narrower than `calendar.events.readonly`,
-which would also reach calendars merely *shared* with you. The engine reads only
-`/calendars/primary/events`, and you own your primary calendar, so this covers
-everything it needs. No write scope, no settings, no sharing.
+The app requests two read-only scopes: `calendar.events.readonly` — "See the
+events on all your calendars", including calendars shared with you — and
+`calendar.calendarlist.readonly` — "See your calendar list and its settings",
+which is how each calendar's default reminders are read. Both are needed: the
+engine watches every calendar the account can see, and it must know whether a
+shared calendar has default reminders of its own. No write scope, no sharing
+changes. Both scopes are marked *sensitive* by Google, so an External app may
+show the "Google hasn't verified this app" warning on the consent screen; press
+*Continue*.
+
+If the app was connected before shared-calendar support, the stored token lacks
+these scopes. Open the app, press **Connect Google** again, and choose the
+account: the new consent replaces the old token, and no reminders are missed in
+the meantime (the engine falls back to the primary calendar).
 
 ### 2b. A Google Workspace domain
 
@@ -222,7 +231,7 @@ is outside the drive and so unreachable over WebDAV.
 | VAPID private key | machine, `~/.config/reminders/`, `600` | run `bootstrap.py` again, then re-subscribe |
 | VAPID public key | `bridge/outbox/status.json`, read by the phone | harmless by design — browsers are given it |
 | Google client ID / secret | phone (IndexedDB); ID is also fine in the repo | harmless alone; grants nothing |
-| Google refresh token | machine only, `~/.config/reminders/state.json`, `600` | revoke at myaccount.google.com/permissions; read-only scope |
+| Google refresh token | machine only, `~/.config/reminders/state.json`, `600` | revoke at myaccount.google.com/permissions; read-only scopes |
 | Drive user + password | phone, **IndexedDB** | revoke in machine settings → File Access |
 | GitHub PAT | machine, `~/.config/reminders/github-token`, `600` | revoke at github.com/settings/tokens; only pushes stop |
 
@@ -301,14 +310,17 @@ The lead time comes from the event, not a single global setting:
 
 1. **The event's own reminder**, if you customised it in Google Calendar
    (*Custom → 1 minute before*). Earliest reminder wins.
-2. **The calendar's default reminders**, if the event uses them — *only if the
-   `calendar.calendarlist.readonly` scope is granted*. The shipped scope does not
-   include it, so this step is skipped (the 403 is expected and no longer logged).
+2. **The calendar's default reminders**, if the event uses them. Each calendar
+   carries its own defaults, including calendars shared with you.
 3. **The fallback lead time**, set in the app under **Reminders → Default lead
-   time**, stored as `rules.lead_minutes` in `backend/config.json`.
+   time**, stored as `rules.lead_minutes` in `backend/config.json` — but only for
+   calendars you *own* and that have no default reminder.
 
-So: events with a custom reminder in Google Calendar use exactly that. Everything
-else uses the fallback, which you control from the phone:
+So: events with a custom reminder in Google Calendar use exactly that. An event
+using its calendar's default gets that default. On a shared calendar with no
+default reminders, events send nothing — that is deliberate, not a missed
+reminder. Only your own calendars with no defaults fall back to the lead time,
+which you control from the phone:
 
 ```bash
 cd "/rool-drive/Reminder App"
